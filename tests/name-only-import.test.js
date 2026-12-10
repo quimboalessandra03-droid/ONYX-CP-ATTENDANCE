@@ -12,7 +12,7 @@ test('upgrade retains existing accounts, employee keys, and attendance',async()=
   const temp=await mkdtemp(join(tmpdir(),'onyx-upgrade-')),path=join(temp,'existing.sqlite');
   try{
     let db=openDatabase(path);
-    db.prepare('DELETE FROM departments WHERE id=0').run();
+    db.prepare('DELETE FROM departments WHERE id IN (0,11)').run();
     db.prepare("INSERT INTO users (id,name,username,password_hash,role) VALUES (1,'Existing Administrator','existing-login','existing-password-hash','admin')").run();
     db.prepare("INSERT INTO employees (id,employee_id,full_name,department_id) VALUES (42,'LEGACY-EMP-42','Existing Employee',6)").run();
     db.prepare("INSERT INTO attendance (employee_id,event_id,checked_in_at,checked_in_by) VALUES (42,1,'2026-12-10T05:00:00Z',1)").run();
@@ -22,7 +22,7 @@ test('upgrade retains existing accounts, employee keys, and attendance',async()=
     assert.equal(db.prepare('SELECT employee_id FROM employees WHERE id=42').get().employee_id,'LEGACY-EMP-42');
     assert.equal(db.prepare('SELECT checked_in_at FROM attendance WHERE employee_id=42').get().checked_in_at,'2026-12-10T05:00:00Z');
     assert.equal(db.prepare('SELECT name FROM departments WHERE id=0').get().name,'UNASSIGNED');
-    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);db.close();
+    assert.equal(db.prepare('SELECT name FROM departments WHERE id=11').get().name,'INTERNAL SECURITY');assert.equal(db.prepare('SELECT department_id FROM employees WHERE id=42').get().department_id,6);assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);db.close();
   }finally{await rm(temp,{recursive:true,force:true});}
 });
 
@@ -51,14 +51,14 @@ test('names-only imports, later bulk assignment, and ID-free reports',async()=>{
     assert.equal(masterPreview.errorCount,0);assert.deepEqual(masterPreview.employees.map(e=>e.full_name),['Masterlist First','Masterlist Last']);assert.ok(masterPreview.employees.every(e=>e.department_id===0));
     assert.equal((await request('/import','POST',{employees:masterPreview.employees})).data.added,2);
     for(const employee of (await request('/state')).data.employees.filter(e=>e.full_name.startsWith('Masterlist ')))await request('/employees/'+employee.id,'DELETE');
-    const mixed=await preview('Name,Department\nAssigned Employee,IT\nPending Employee,\nInvalid Employee,UNKNOWN\n','departments.csv');assert.equal(mixed.errorCount,1);assert.deepEqual(mixed.employees.map(e=>e.department_id),[6,0]);
+    const mixed=await preview('Name,Department\nAssigned Employee,IT\nPending Employee,\nSecurity Employee,INTERNAL SECURITY\nInvalid Employee,UNKNOWN\n','departments.csv');assert.equal(mixed.errorCount,1);assert.deepEqual(mixed.employees.map(e=>e.department_id),[6,0,11]);
     let state=(await request('/state')).data;assert.equal(state.employees.length,4);assert.ok(state.employees.every(e=>e.department==='UNASSIGNED'&&!('employee_id'in e)));
     const ids=state.employees.slice(0,2).map(e=>e.id);await request('/employees/'+ids[0]+'/check-in','POST');
     const before=(await request('/state')).data.employees.find(e=>e.id===ids[0]).checked_in_at;
-    const assigned=await request('/employees/assign-department','POST',{employeeIds:ids,department_id:6});assert.equal(assigned.status,200);assert.equal(assigned.data.updated,2);
-    state=(await request('/state')).data;assert.equal(state.employees.filter(e=>e.department_id===6).length,2);assert.equal(state.employees.find(e=>e.id===ids[0]).checked_in_at,before);
-    const again=await preview('Full Name\n'+state.employees.find(e=>e.id===ids[0]).full_name+'\n','reimport.csv');assert.equal(again.skipped,1);await request('/import','POST',{employees:again.employees});assert.equal((await request('/state')).data.employees.find(e=>e.id===ids[0]).department_id,6);
-    const invalid=await request('/employees/assign-department','POST',{employeeIds:[ids[0],999999],department_id:9});assert.equal(invalid.status,404);assert.equal((await request('/state')).data.employees.find(e=>e.id===ids[0]).department_id,6);
+    const assigned=await request('/employees/assign-department','POST',{employeeIds:ids,department_id:11});assert.equal(assigned.status,200);assert.equal(assigned.data.updated,2);
+    state=(await request('/state')).data;assert.equal(state.employees.filter(e=>e.department_id===11).length,2);assert.equal(state.employees.find(e=>e.id===ids[0]).checked_in_at,before);
+    const again=await preview('Full Name\n'+state.employees.find(e=>e.id===ids[0]).full_name+'\n','reimport.csv');assert.equal(again.skipped,1);await request('/import','POST',{employees:again.employees});assert.equal((await request('/state')).data.employees.find(e=>e.id===ids[0]).department_id,11);
+    const invalid=await request('/employees/assign-department','POST',{employeeIds:[ids[0],999999],department_id:9});assert.equal(invalid.status,404);assert.equal((await request('/state')).data.employees.find(e=>e.id===ids[0]).department_id,11);
     const changed=await request('/employees/'+ids[0],'PUT',{full_name:'Updated Employee Name'});assert.equal(changed.status,200);state=(await request('/state')).data;assert.equal(state.employees.find(e=>e.id===ids[0]).department_id,0);assert.equal(state.employees.find(e=>e.id===ids[0]).checked_in_at,before);
     for(const kind of ['template','employees','present']){
       const response=await fetch(base+'/api/export/'+kind,{headers:{Cookie:cookie}});assert.equal(response.status,200);const book=new ExcelJS.Workbook();await book.xlsx.load(Buffer.from(await response.arrayBuffer()));const exported=book.worksheets[0];const headers=exported.getRow(1).values.slice(1);assert.equal(headers[0],'Full Name');assert.ok(!headers.includes('Employee ID'));assert.ok(headers.includes('Department'));

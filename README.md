@@ -1,6 +1,6 @@
 # Onyx Casino — Christmas Party Employee Attendance
 
-A complete local attendance application with a React interface and a persistent SQLite database. Includes all 10 requested departments, administrator/staff accounts, employee management, Excel/CSV imports, live check-ins, corrections and audit history, present-employee lists, and Excel/PDF/A4 print reports.
+A complete local attendance application with a React interface and a persistent SQLite database. Includes 11 departments, including Internal Security, administrator/staff accounts, employee management, Excel/CSV imports, live check-ins, corrections and audit history, present-employee lists, and Excel/PDF/A4 print reports.
 
 ## Run
 
@@ -53,7 +53,7 @@ The volume must be attached in Railway; adding these variables alone does not cr
 
 ## Departments
 
-ADMIN, BAR, CANTEEN, CONCIERGE, HOUSEKEEPING, IT, MAINTENANCE, MARKETING, SLOT MACHINE TECHNICIAN, TREASURY.
+ADMIN, BAR, CANTEEN, CONCIERGE, HOUSEKEEPING, IT, MAINTENANCE, MARKETING, SLOT MACHINE TECHNICIAN, TREASURY, INTERNAL SECURITY.
 
 ## Data and operation
 

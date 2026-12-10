@@ -2,7 +2,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve, join } from 'node:path';
 
-export const DEPARTMENTS = ['ADMIN', 'BAR', 'CANTEEN', 'CONCIERGE', 'HOUSEKEEPING', 'IT', 'MAINTENANCE', 'MARKETING', 'SLOT MACHINE TECHNICIAN', 'TREASURY'];
+// Append new departments so existing employee assignments keep their stored IDs.
+export const DEPARTMENTS = ['ADMIN', 'BAR', 'CANTEEN', 'CONCIERGE', 'HOUSEKEEPING', 'IT', 'MAINTENANCE', 'MARKETING', 'SLOT MACHINE TECHNICIAN', 'TREASURY', 'INTERNAL SECURITY'];
 
 export function databasePath(env = process.env) {
   return env.DB_PATH || (env.RAILWAY_VOLUME_MOUNT_PATH ? join(env.RAILWAY_VOLUME_MOUNT_PATH,'attendance.sqlite') : 'data/attendance.sqlite');

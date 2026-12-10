@@ -35,7 +35,7 @@ test('attendance application end-to-end', async t => {
       assert.equal((await request('/login',{method:'POST',body:{name:'Alexandra Santos',password:'wrong-password'},cookieOverride:''})).response.status,401);
       assert.equal((await request('/setup',{method:'POST',body:{}})).response.status,409);
       assert.equal((await request('/event',{method:'PUT',headers:{Origin:'https://untrusted.example'},body:{name:'Bad',date:'2026-12-20'}})).response.status,403);
-      const state=(await request('/state')).data;assert.equal(state.departments.filter(d=>d.id>0).length,10);assert.equal(state.employees.length,0);
+      const state=(await request('/state')).data;assert.equal(state.departments.filter(d=>d.id>0).length,11);assert.equal(state.employees.length,0);
     });
     let employeeId;
     await t.test('HTTPS tunnel origin checks and secure session cookies',async()=>{
@@ -80,7 +80,7 @@ test('attendance application end-to-end', async t => {
       await request(`/employees/${employeeId}/check-in`,{method:'POST'});
     });
     await t.test('CSV and Excel imports preview invalid rows and import atomically',async()=>{
-      const csv='Employee ID,Full Name,Department\nEMP-010,Daniel Cruz,BAR\nEMP-011,Ana Reyes,TREASURY\nEMP-012,Invalid Department,UNKNOWN\n';
+      const csv='Employee ID,Full Name,Department\nEMP-010,Daniel Cruz,INTERNAL SECURITY\nEMP-011,Ana Reyes,TREASURY\nEMP-012,Invalid Department,UNKNOWN\n';
       const preview=await fetch(`${base}/api/import/preview`,{method:'POST',headers:{Cookie:cookie,'Content-Type':'application/octet-stream','X-File-Name':'employees.csv'},body:csv});const data=await preview.json();assert.equal(data.employees.length,2);assert.equal(data.errorCount,1);
       const result=await request('/import',{method:'POST',body:{employees:data.employees}});assert.equal(result.data.added,2);
       assert.equal((await request('/import',{method:'POST',body:{employees:data.employees}})).data.skipped,2);
@@ -94,7 +94,7 @@ test('attendance application end-to-end', async t => {
       const response=await fetch(`${base}/api/export/present`,{headers:{Cookie:staffCookie}});assert.equal(response.status,200);assert.match(response.headers.get('content-disposition'),/\.xlsx/);
       const workbook=new ExcelJS.Workbook();await workbook.xlsx.load(Buffer.from(await response.arrayBuffer()));assert.equal(workbook.worksheets.length,3);
       const attendees=workbook.getWorksheet('Present employees');assert.equal(attendees.rowCount,2);assert.equal(attendees.getRow(2).getCell(1).text,'Maria Angela Santos');assert.match(attendees.getRow(2).getCell(3).text,/Z$/);
-      const summary=workbook.getWorksheet('Department summary');assert.equal(summary.rowCount,13);assert.equal(summary.getRow(13).getCell(2).value,3);assert.equal(summary.getRow(13).getCell(3).value,1);
+      const summary=workbook.getWorksheet('Department summary');assert.equal(summary.rowCount,14);assert.equal(summary.getRow(14).getCell(2).value,3);assert.equal(summary.getRow(14).getCell(3).value,1);const security=summary.getRows(2,12).find(row=>row.getCell(1).text==='INTERNAL SECURITY');assert.equal(security.getCell(2).value,1);assert.equal(security.getCell(3).value,0);
       assert.equal((await fetch(`${base}/api/export/employees`,{headers:{Cookie:staffCookie}})).status,403);
       for(const kind of ['employees','template']) assert.equal((await fetch(`${base}/api/export/${kind}`,{headers:{Cookie:cookie}})).status,200);
     });
