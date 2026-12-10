@@ -24,12 +24,13 @@ You can also double-click `Start Attendance.cmd` after installing dependencies.
 
 ## Event workflow
 
-1. Add employees in **Employee Management**, or download the import template and upload an `.xlsx` or `.csv` file. Required headers: **Employee ID**, **Full Name**, **Department**. Use a department name from the list below. Existing IDs are skipped, invalid rows are shown before importing, and imports are committed atomically.
-2. In **Settings**, verify the event name/date and create individual administrator or event staff accounts. Staff can check in employees and access reports; only administrators can manage employees, correct attendance, import files, or reset records.
-3. In **Attendance Checking**, choose a department or search by name/ID, then click **PRESENT**. Ctrl/⌘ + K jumps to employee search. The database prevents duplicate attendance, including simultaneous requests.
-4. **Present Employees** updates automatically. Sort by employee name or department and filter/search the list. Excel/PDF/print exports always include the entire event's present list and all department summaries, regardless of screen filters.
-5. **Attendance Reports** provides a print-ready A4 report and Excel/PDF downloads, including event date, attendance totals, department summaries, check-in times, and verification signatures (PDF/print).
-6. To correct a check-in, an administrator clicks the reset icon beside the employee and provides a reason. The correction and original check-in time remain in history. Attendance resets require typing a confirmation phrase and preserve employees and history.
+1. Add employees in **Employee Management**, or download the import template and upload an `.xlsx` or `.csv` file. Only **Full Name** (or **Name**) is required. **Department** is optional; names-only Excel/CSV files and one-column lists without headers are supported. Blank departments appear in **Unassigned**. Existing/repeated names are skipped; add namesakes individually when needed. Invalid department names are shown before importing, and imports are committed atomically.
+2. After importing, filter **Employee Management** to **Unassigned**. Select employees using the checkboxes, choose a department, and click **Assign department**. You can also edit one employee at a time. Assigning departments preserves check-ins.
+3. In **Settings**, verify the event name/date and create individual administrator or event staff accounts. Staff can check in employees and access reports; only administrators can manage employees, correct attendance, import files, or reset records.
+4. In **Attendance Checking**, choose a department or search by name, then click **PRESENT**. Ctrl/⌘ + K jumps to employee search. The database prevents duplicate attendance, including simultaneous requests.
+5. **Present Employees** updates automatically. Sort by employee name or department and filter/search the list. Excel/PDF/print exports always include the entire event's present list and all department summaries, regardless of screen filters.
+6. **Attendance Reports** provides a print-ready A4 report and Excel/PDF downloads, including event date, attendance totals, department summaries, check-in times, and verification signatures (PDF/print).
+7. To correct a check-in, an administrator clicks the reset icon beside the employee and provides a reason. The correction and original check-in time remain in history. Attendance resets require typing a confirmation phrase and preserve employees and history.
 
 ## Railway deployment and the permanent administrator account
 
@@ -56,7 +57,7 @@ ADMIN, BAR, CANTEEN, CONCIERGE, HOUSEKEEPING, IT, MAINTENANCE, MARKETING, SLOT M
 
 ## Data and operation
 
-- **Database:** `data/attendance.sqlite`, created automatically. Separate tables store departments, employees, events, attendance, users, sessions, and audit history. SQLite uses WAL, foreign keys, and a unique employee/event attendance constraint. Attendance and sessions survive browser refreshes and server restarts.
+- **Database:** `data/attendance.sqlite`, created automatically. Separate tables store departments, employees, events, attendance, users, sessions, and audit history. SQLite uses WAL, foreign keys, and a unique employee/event attendance constraint. Stable internal record keys are retained for attendance integrity; employees no longer need a company Employee ID. Attendance and sessions survive browser refreshes and server restarts.
 - **Time:** Timestamps are stored in UTC. The interface, PDF, and print report display Singapore time (SGT / UTC+08:00); Excel labels UTC timestamps explicitly.
 - **Live updates:** Server-sent events synchronize open signed-in browsers. A 30-second refresh runs only while the live connection is unavailable and the page is visible; reconnecting and focusing the window refresh the data. This reduces free-tunnel traffic. Check-in actions require a live server connection.
 - **Accounts:** Passwords use salted scrypt hashes. Sessions use HttpOnly, SameSite=Strict cookies with 12-hour expiration. Sign-in attempts are rate limited. Change your password from Settings; changing it revokes previous sessions. Signing out revokes all sessions for that user.

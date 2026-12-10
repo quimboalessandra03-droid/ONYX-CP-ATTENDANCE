@@ -22,6 +22,8 @@ export function openDatabase(path = databasePath()) {
     CREATE INDEX IF NOT EXISTS attendance_event ON attendance(event_id);
     CREATE INDEX IF NOT EXISTS employee_department ON employees(department_id);`);
   const insert = db.prepare('INSERT OR IGNORE INTO departments (id,name) VALUES (?,?)');
+  // A staging group keeps existing employee/attendance keys intact during upgrades.
+  insert.run(0, 'UNASSIGNED');
   DEPARTMENTS.forEach((name, i) => insert.run(i + 1, name));
   db.prepare('INSERT OR IGNORE INTO events (id,name,date) VALUES (1,?,?)').run('Onyx Casino Christmas Party', '2026-12-18');
   return db;

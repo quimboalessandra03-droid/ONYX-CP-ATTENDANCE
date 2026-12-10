@@ -95,8 +95,8 @@ app.post('/api/logout', (req,res) => {
   res.clearCookie('noel_session', { path: '/' }); res.json({ ok: true });
 });
 app.get('/api/state', (req,res) => {
-  const employees = db.prepare(`SELECT e.id,e.employee_id,e.full_name,e.department_id,d.name AS department,a.checked_in_at,u.name AS checked_in_by FROM employees e JOIN departments d ON d.id=e.department_id LEFT JOIN attendance a ON a.employee_id=e.id AND a.event_id=1 LEFT JOIN users u ON u.id=a.checked_in_by ORDER BY e.full_name COLLATE NOCASE`).all();
-  res.json({ event: event(), departments: db.prepare('SELECT * FROM departments ORDER BY id').all(), employees, history: req.user.role === 'admin' ? db.prepare('SELECT * FROM history ORDER BY id DESC LIMIT 500').all() : [] });
+  const employees = db.prepare(`SELECT e.id,e.full_name,e.department_id,d.name AS department,a.checked_in_at,u.name AS checked_in_by FROM employees e JOIN departments d ON d.id=e.department_id LEFT JOIN attendance a ON a.employee_id=e.id AND a.event_id=1 LEFT JOIN users u ON u.id=a.checked_in_by ORDER BY e.full_name COLLATE NOCASE`).all();
+  res.json({ event: event(), departments: db.prepare('SELECT * FROM departments ORDER BY CASE WHEN id=0 THEN 1 ELSE 0 END,id').all(), employees, history: req.user.role === 'admin' ? db.prepare('SELECT * FROM history ORDER BY id DESC LIMIT 500').all() : [] });
 });
 app.get('/api/history', admin, (req,res) => {
   const page = Math.max(1, Number(req.query.page) || 1);
@@ -109,19 +109,34 @@ app.get('/api/stream', (req,res) => {
   req.on('close', () => { clients.delete(res); clearInterval(timer); });
 });
 function employeeById(id) { const employee = db.prepare('SELECT e.*,d.name AS department FROM employees e JOIN departments d ON d.id=e.department_id WHERE e.id=?').get(id); if (!employee) fail('Employee not found.', 404); return employee; }
+const nameKey = name => name.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase();
 function employeeInput(body) {
-  const employee_id = textValue(body.employee_id, 'Employee ID', 40), full_name = textValue(body.full_name, 'Full name', 120), department_id = Number(body.department_id);
-  if (!db.prepare('SELECT id FROM departments WHERE id=?').get(department_id || 0)) fail('Choose one of the 10 departments.');
-  return { employee_id, full_name, department_id };
+  const full_name = textValue(body.full_name, 'Full name', 120).replace(/\s+/g,' ');
+  const department_id = body.department_id == null || body.department_id === '' ? 0 : Number(body.department_id);
+  if (!Number.isSafeInteger(department_id) || !db.prepare('SELECT id FROM departments WHERE id=?').get(department_id)) fail('Choose a department or leave it Unassigned.');
+  return { full_name, department_id };
 }
+function internalEmployeeKey() { return 'auto_' + randomBytes(16).toString('hex'); }
 app.post('/api/employees', admin, (req,res) => {
   const e = employeeInput(req.body);
-  const id = transaction(db, () => { const result = db.prepare('INSERT INTO employees (employee_id,full_name,department_id) VALUES (?,?,?)').run(e.employee_id,e.full_name,e.department_id); audit('EMPLOYEE_ADDED',req.user, employeeById(result.lastInsertRowid)); return Number(result.lastInsertRowid); });
+  const id = transaction(db, () => { const result = db.prepare('INSERT INTO employees (employee_id,full_name,department_id) VALUES (?,?,?)').run(internalEmployeeKey(),e.full_name,e.department_id); audit('EMPLOYEE_ADDED',req.user, employeeById(result.lastInsertRowid)); return Number(result.lastInsertRowid); });
   broadcast(); res.status(201).json({ id });
+});
+app.post('/api/employees/assign-department', admin, (req,res) => {
+  const department_id = Number(req.body.department_id);
+  if (!Number.isSafeInteger(department_id) || !db.prepare('SELECT id FROM departments WHERE id=?').get(department_id)) fail('Choose a department.');
+  if (!Array.isArray(req.body.employeeIds) || !req.body.employeeIds.length || req.body.employeeIds.length>10000 || req.body.employeeIds.some(id=>!Number.isSafeInteger(id)||id<1)) fail('Select between 1 and 10,000 employees.');
+  const ids=[...new Set(req.body.employeeIds)];
+  transaction(db,()=>{
+    const employees=ids.map(employeeById);
+    const update=db.prepare('UPDATE employees SET department_id=? WHERE id=?');
+    for(const e of employees) { update.run(department_id,e.id); audit('DEPARTMENT_ASSIGNED',req.user,employeeById(e.id),'Previously '+e.department); }
+  });
+  broadcast();res.json({updated:ids.length});
 });
 app.put('/api/employees/:id', admin, (req,res) => {
   const old = employeeById(req.params.id), e = employeeInput(req.body);
-  transaction(db, () => { db.prepare('UPDATE employees SET employee_id=?,full_name=?,department_id=? WHERE id=?').run(e.employee_id,e.full_name,e.department_id,old.id); audit('EMPLOYEE_EDITED',req.user,employeeById(old.id),`Previously ${old.employee_id} · ${old.full_name} · ${old.department}`); });
+  transaction(db, () => { db.prepare('UPDATE employees SET full_name=?,department_id=? WHERE id=?').run(e.full_name,e.department_id,old.id); audit('EMPLOYEE_EDITED',req.user,employeeById(old.id),'Previously '+old.full_name+' · '+old.department); });
   broadcast(); res.json({ ok:true });
 });
 app.delete('/api/employees/:id', admin, (req,res) => {
@@ -185,36 +200,47 @@ app.post('/api/import/preview', admin, express.raw({ type:'application/octet-str
     if (/\.xlsx$/i.test(filename)) { await workbook.xlsx.load(req.body); sheet = workbook.worksheets[0]; }
     else if (/\.csv$/i.test(filename)) sheet = await workbook.csv.read(Readable.from([req.body]), { map: value => value });
     else fail('Only .xlsx and .csv files are supported.');
-    if (!sheet || sheet.rowCount < 2) fail('The file contains no employees.');
+    if (!sheet || sheet.rowCount < 1) fail('The file contains no employees.');
     if (sheet.rowCount > 10001) fail('Import up to 10,000 employees at a time.');
     const cellText = c => c.value?.richText ? c.value.richText.map(x=>x.text).join('') : c.value?.formula ? String(c.value.result ?? '') : c.text;
     const headers = sheet.getRow(1).values.map(v=>String(v||'').toLowerCase().replace(/[^a-z0-9]/g,''));
     const find = aliases => headers.findIndex(h=>aliases.includes(h));
-    const idCol = find(['employeeid','id','employeecode']), nameCol = find(['fullname','employeename','name']), deptCol = find(['department','dept']);
-    if ([idCol,nameCol,deptCol].some(i=>i<1)) fail('Required column headers: Employee ID, Full Name, Department.');
-    const employees = [], errors = [], seen = new Set();
-    for(let i=2; i<=sheet.rowCount; i++) {
+    const nameCol = find(['fullname','fullnames','employeename','employeenames','name','names','employee','employees','employeefullname']), deptCol = find(['department','dept']);
+    // A one-column list can also be imported without a header row.
+    const populatedHeaders=sheet.getRow(1).values.slice(1).filter(v=>String(v||'').trim());
+    const headerless=nameCol<1 && populatedHeaders.length===1 && sheet.actualColumnCount===1;
+    if(nameCol<1&&!headerless) fail('Include a Full Name or Name column. Department is optional.');
+    const employees = [], errors = [], seen = new Set();let duplicateRows=0;
+    for(let i=headerless?1:2; i<=sheet.rowCount; i++) {
       const row = sheet.getRow(i); if (!row.actualCellCount) continue;
       try {
-        const employee_id = cellText(row.getCell(idCol)).trim(), full_name = cellText(row.getCell(nameCol)).trim(), dept = cellText(row.getCell(deptCol)).trim().toUpperCase();
-        if (!employee_id && !full_name && !dept) continue;
-        const department = db.prepare('SELECT id FROM departments WHERE name=?').get(dept);
-        const e = employeeInput({employee_id,full_name,department_id:department?.id});
-        if(seen.has(e.employee_id.toLowerCase())) fail('Duplicate Employee ID in this file.');
-        seen.add(e.employee_id.toLowerCase()); employees.push(e);
-      } catch(error) { errors.push(`Row ${i}: ${error.message}`); }
+        const full_name = cellText(row.getCell(headerless?1:nameCol)).trim();
+        const dept = deptCol>0?cellText(row.getCell(deptCol)).trim().toUpperCase():'';
+        if (!full_name && !dept) continue;
+        const unassigned=['','UNASSIGNED','NOT ASSIGNED','N/A','-'].includes(dept);
+        const department=unassigned?{id:0}:db.prepare('SELECT id FROM departments WHERE name=?').get(dept);
+        const e = employeeInput({full_name,department_id:department?.id ?? -1});
+        const key=nameKey(e.full_name);
+        if(seen.has(key)) { duplicateRows++;continue; }
+        seen.add(key);employees.push(e);
+      } catch(error) { errors.push('Row '+i+': '+error.message); }
     }
-    const existing = new Set(db.prepare('SELECT employee_id FROM employees').all().map(e=>e.employee_id.toLowerCase()));
-    res.json({ employees, errors:errors.slice(0,50), errorCount:errors.length, skipped:employees.filter(e=>existing.has(e.employee_id.toLowerCase())).length });
+    const existing = new Set(db.prepare('SELECT full_name FROM employees').all().map(e=>nameKey(e.full_name)));
+    res.json({ employees, errors:errors.slice(0,50), errorCount:errors.length, skipped:employees.filter(e=>existing.has(nameKey(e.full_name))).length, duplicateRows });
   } catch(error) { next(error.status ? error : Object.assign(new Error('This file could not be read. Check the file format and try again.'),{status:400})); }
 });
 app.post('/api/import', admin, (req,res) => {
   if (!Array.isArray(req.body.employees) || !req.body.employees.length || req.body.employees.length>10000) fail('Provide between 1 and 10,000 employees.');
   const employees = req.body.employees.map(employeeInput); let added=0, skipped=0;
   transaction(db, () => {
-    const insert = db.prepare('INSERT INTO employees (employee_id,full_name,department_id) VALUES (?,?,?) ON CONFLICT(employee_id) DO NOTHING');
-    for(const e of employees) { const result=insert.run(e.employee_id,e.full_name,e.department_id); result.changes ? added++ : skipped++; }
-    audit('EMPLOYEES_IMPORTED',req.user,null,`${added} added; ${skipped} existing IDs skipped.`);
+    const existing=new Set(db.prepare('SELECT full_name FROM employees').all().map(e=>nameKey(e.full_name)));
+    const insert = db.prepare('INSERT INTO employees (employee_id,full_name,department_id) VALUES (?,?,?)');
+    for(const e of employees) {
+      const key=nameKey(e.full_name);
+      if(existing.has(key)){skipped++;continue;}
+      insert.run(internalEmployeeKey(),e.full_name,e.department_id);existing.add(key);added++;
+    }
+    audit('EMPLOYEES_IMPORTED',req.user,null,added+' added; '+skipped+' existing names skipped.');
   }); broadcast(); res.json({added,skipped});
 });
 app.get('/api/export/:kind', async (req,res,next) => {
@@ -223,14 +249,14 @@ app.get('/api/export/:kind', async (req,res,next) => {
     if(req.params.kind !== 'present' && req.user.role !== 'admin') fail('Administrator access is required.',403);
     const workbook = new ExcelJS.Workbook(); workbook.creator='Onyx Casino Attendance'; workbook.created=new Date();
     const sheet=workbook.addWorksheet(req.params.kind==='present'?'Present employees':req.params.kind==='template'?'Import template':'Employees');
-    sheet.columns=[{header:'Employee ID',key:'employee_id',width:19},{header:'Full Name',key:'full_name',width:32},{header:'Department',key:'department',width:32},...(req.params.kind==='present'?[{header:'Time Checked In (UTC)',key:'checked_in_at',width:28}]:[])];
+    sheet.columns=[{header:'Full Name',key:'full_name',width:32},{header:'Department',key:'department',width:32},...(req.params.kind==='present'?[{header:'Time Checked In (UTC)',key:'checked_in_at',width:28}]:[])];
     let rows=[];
-    if(req.params.kind==='template') rows=[{employee_id:'EMP-001',full_name:'Employee Full Name',department:'ADMIN'}];
-    else rows=db.prepare(`SELECT e.employee_id,e.full_name,d.name AS department,a.checked_in_at FROM employees e JOIN departments d ON d.id=e.department_id LEFT JOIN attendance a ON a.employee_id=e.id AND a.event_id=1 ${req.params.kind==='present'?'WHERE a.id IS NOT NULL':''} ORDER BY d.name,e.full_name`).all();
-    rows.forEach(row=>sheet.addRow(row)); sheet.views=[{state:'frozen',ySplit:1}]; sheet.autoFilter={from:'A1',to:`${req.params.kind==='present'?'D':'C'}${Math.max(rows.length+1,1)}`};
+    if(req.params.kind==='template') rows=[{full_name:'Employee Full Name',department:''}];
+    else rows=db.prepare(`SELECT e.full_name,d.name AS department,a.checked_in_at FROM employees e JOIN departments d ON d.id=e.department_id LEFT JOIN attendance a ON a.employee_id=e.id AND a.event_id=1 ${req.params.kind==='present'?'WHERE a.id IS NOT NULL':''} ORDER BY d.name,e.full_name`).all();
+    rows.forEach(row=>sheet.addRow(row)); sheet.views=[{state:'frozen',ySplit:1}]; sheet.autoFilter={from:'A1',to:`${req.params.kind==='present'?'C':'B'}${Math.max(rows.length+1,1)}`};
     const summary=workbook.addWorksheet('Department summary');
     summary.columns=[{header:'Department',key:'department',width:32},{header:'Total employees',key:'total',width:20},{header:'Present',key:'present',width:16},{header:'Absent',key:'absent',width:16}];
-    db.prepare('SELECT d.name AS department,COUNT(e.id) AS total,COUNT(a.id) AS present,COUNT(e.id)-COUNT(a.id) AS absent FROM departments d LEFT JOIN employees e ON e.department_id=d.id LEFT JOIN attendance a ON a.employee_id=e.id AND a.event_id=1 GROUP BY d.id ORDER BY d.id').all().forEach(r=>summary.addRow(r));
+    db.prepare('SELECT d.name AS department,COUNT(e.id) AS total,COUNT(a.id) AS present,COUNT(e.id)-COUNT(a.id) AS absent FROM departments d LEFT JOIN employees e ON e.department_id=d.id LEFT JOIN attendance a ON a.employee_id=e.id AND a.event_id=1 GROUP BY d.id ORDER BY CASE WHEN d.id=0 THEN 1 ELSE 0 END,d.id').all().forEach(r=>summary.addRow(r));
     summary.addRow({department:'TOTAL',total:summary.getColumn('total').values.slice(2).reduce((a,b)=>a+(Number(b)||0),0),present:summary.getColumn('present').values.slice(2).reduce((a,b)=>a+(Number(b)||0),0),absent:summary.getColumn('absent').values.slice(2).reduce((a,b)=>a+(Number(b)||0),0)});
     const details=workbook.addWorksheet('Event details'); details.addRows([['CHRISTMAS PARTY EMPLOYEE ATTENDANCE'],['Event',event().name],['Event date',event().date],['Generated at (UTC)',now()],['Present employees',db.prepare('SELECT COUNT(*) AS n FROM attendance WHERE event_id=1').get().n]]); details.getColumn(1).width=45; details.getColumn(2).width=40; const logoId=workbook.addImage({filename:resolve(root,'public/onyx-logo.png'),extension:'png'}); details.addImage(logoId,{tl:{col:3,row:0},ext:{width:160,height:160}});
     for(const s of workbook.worksheets) { s.getRow(1).font={bold:true,color:{argb:'FFE4C279'}}; s.getRow(1).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF1D1B16'}}; s.getRow(1).height=28; s.pageSetup={paperSize:9,orientation:'portrait',fitToPage:true,fitToWidth:1,fitToHeight:0}; }
@@ -241,7 +267,7 @@ app.get('/api/export/:kind', async (req,res,next) => {
 app.use('/api', (req,res) => res.status(404).json({error:'API route not found.'}));
 app.use((error,req,res,next) => {
   if (res.headersSent) return next(error);
-  if (error.message?.includes('UNIQUE constraint failed')) return res.status(409).json({error:'This employee ID or account already exists.'});
+  if (error.message?.includes('UNIQUE constraint failed')) return res.status(409).json({error:'This account already exists.'});
   const status=error.status || 500;
   if(status>=500) console.error(error);
   res.status(status).json({error:status>=500?'The server could not complete this request. Please try again.':error.message});

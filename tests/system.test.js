@@ -35,7 +35,7 @@ test('attendance application end-to-end', async t => {
       assert.equal((await request('/login',{method:'POST',body:{name:'Alexandra Santos',password:'wrong-password'},cookieOverride:''})).response.status,401);
       assert.equal((await request('/setup',{method:'POST',body:{}})).response.status,409);
       assert.equal((await request('/event',{method:'PUT',headers:{Origin:'https://untrusted.example'},body:{name:'Bad',date:'2026-12-20'}})).response.status,403);
-      const state=(await request('/state')).data;assert.equal(state.departments.length,10);assert.equal(state.employees.length,0);
+      const state=(await request('/state')).data;assert.equal(state.departments.filter(d=>d.id>0).length,10);assert.equal(state.employees.length,0);
     });
     let employeeId;
     await t.test('HTTPS tunnel origin checks and secure session cookies',async()=>{
@@ -46,9 +46,9 @@ test('attendance application end-to-end', async t => {
       const blocked=await request('/login',{method:'POST',cookieOverride:'',headers:{...proxyHeaders,Origin:'https://untrusted.example'},body:{name:'Alexandra Santos',password:'1'}});
       assert.equal(blocked.response.status,403);
     });
-    await t.test('employee CRUD validates departments and duplicate IDs',async()=>{
+    await t.test('employee CRUD works without IDs and validates departments',async()=>{
       let r=await request('/employees',{method:'POST',body:{employee_id:'EMP-001',full_name:'Maria Santos',department_id:1}});assert.equal(r.response.status,201);employeeId=r.data.id;
-      assert.equal((await request('/employees',{method:'POST',body:{employee_id:'emp-001',full_name:'Duplicate',department_id:2}})).response.status,409);
+      const unassigned=await request('/employees',{method:'POST',body:{full_name:'Temporary Unassigned'}});assert.equal(unassigned.response.status,201);assert.equal((await request('/state')).data.employees.find(e=>e.id===unassigned.data.id).department_id,0);await request('/employees/'+unassigned.data.id,{method:'DELETE'});
       assert.equal((await request('/employees',{method:'POST',body:{employee_id:'EMP-002',full_name:'Invalid',department_id:99}})).response.status,400);
       assert.equal((await request(`/employees/${employeeId}`,{method:'PUT',body:{employee_id:'EMP-001',full_name:'Maria Angela Santos',department_id:6}})).response.status,200);
       assert.equal((await request('/state')).data.employees[0].department,'IT');
@@ -57,7 +57,7 @@ test('attendance application end-to-end', async t => {
       assert.equal((await request('/users',{method:'POST',body:{name:'Event Staff',password:'2',role:'staff'}})).response.status,201);
       assert.equal((await request('/users',{method:'POST',body:{name:'event staff',password:'2',role:'staff'}})).response.status,409);
       const r=await request('/login',{method:'POST',body:{name:'Event Staff',password:'2'},cookieOverride:''});assert.equal(r.response.status,200);staffCookie=r.response.headers.get('set-cookie').split(';')[0];
-      for(const path of ['/employees','/reset','/users','/import'])assert.equal((await request(path,{method:'POST',body:{},cookieOverride:staffCookie})).response.status,403);
+      for(const path of ['/employees','/employees/assign-department','/reset','/users','/import'])assert.equal((await request(path,{method:'POST',body:{},cookieOverride:staffCookie})).response.status,403);
       assert.equal((await request(`/employees/${employeeId}/check-in`,{method:'DELETE',body:{reason:'Test'},cookieOverride:staffCookie})).response.status,403);
       assert.equal((await request('/users',{cookieOverride:staffCookie})).response.status,403);
     });
@@ -87,14 +87,14 @@ test('attendance application end-to-end', async t => {
       const invalid=await request('/import',{method:'POST',body:{employees:[{employee_id:'EMP-020',full_name:'No partial import',department_id:1},{employee_id:'BAD',full_name:'Invalid',department_id:999}]}});assert.equal(invalid.response.status,400);assert.equal((await request('/state')).data.employees.length,3);
       const workbook=new ExcelJS.Workbook();const sheet=workbook.addWorksheet('Employees');sheet.addRows([['Employee ID','Full Name','Department'],['EMP-030','Excel Employee','MARKETING']]);
       const excelPreview=await fetch(`${base}/api/import/preview`,{method:'POST',headers:{Cookie:cookie,'Content-Type':'application/octet-stream','X-File-Name':'employees.xlsx'},body:Buffer.from(await workbook.xlsx.writeBuffer())});const excelData=await excelPreview.json();assert.equal(excelData.errorCount,0);assert.equal(excelData.employees[0].department_id,8);
-      const zeroPreview=await fetch(`${base}/api/import/preview`,{method:'POST',headers:{Cookie:cookie,'Content-Type':'application/octet-stream','X-File-Name':'leading-zero.csv'},body:'Employee ID,Full Name,Department\n000123,Leading Zero Employee,ADMIN\n'});assert.equal((await zeroPreview.json()).employees[0].employee_id,'000123');
+      const zeroPreview=await fetch(`${base}/api/import/preview`,{method:'POST',headers:{Cookie:cookie,'Content-Type':'application/octet-stream','X-File-Name':'leading-zero.csv'},body:'Employee ID,Full Name,Department\n000123,Leading Zero Employee,ADMIN\n'});assert.equal('employee_id' in (await zeroPreview.json()).employees[0],false);
     });
     await t.test('Excel reports contain employee, timestamp, event, and department totals',async()=>{
       const compressed=await fetch(`${base}/api/state`,{headers:{Cookie:cookie,'Accept-Encoding':'gzip'}});assert.equal(compressed.headers.get('content-encoding'),'gzip');assert.equal((await compressed.json()).employees.length,3);
       const response=await fetch(`${base}/api/export/present`,{headers:{Cookie:staffCookie}});assert.equal(response.status,200);assert.match(response.headers.get('content-disposition'),/\.xlsx/);
       const workbook=new ExcelJS.Workbook();await workbook.xlsx.load(Buffer.from(await response.arrayBuffer()));assert.equal(workbook.worksheets.length,3);
-      const attendees=workbook.getWorksheet('Present employees');assert.equal(attendees.rowCount,2);assert.equal(attendees.getRow(2).getCell(1).text,'EMP-001');assert.match(attendees.getRow(2).getCell(4).text,/Z$/);
-      const summary=workbook.getWorksheet('Department summary');assert.equal(summary.rowCount,12);assert.equal(summary.getRow(12).getCell(2).value,3);assert.equal(summary.getRow(12).getCell(3).value,1);
+      const attendees=workbook.getWorksheet('Present employees');assert.equal(attendees.rowCount,2);assert.equal(attendees.getRow(2).getCell(1).text,'Maria Angela Santos');assert.match(attendees.getRow(2).getCell(3).text,/Z$/);
+      const summary=workbook.getWorksheet('Department summary');assert.equal(summary.rowCount,13);assert.equal(summary.getRow(13).getCell(2).value,3);assert.equal(summary.getRow(13).getCell(3).value,1);
       assert.equal((await fetch(`${base}/api/export/employees`,{headers:{Cookie:staffCookie}})).status,403);
       for(const kind of ['employees','template']) assert.equal((await fetch(`${base}/api/export/${kind}`,{headers:{Cookie:cookie}})).status,200);
     });
@@ -105,7 +105,7 @@ test('attendance application end-to-end', async t => {
       assert.equal((await request('/state')).data.employees.filter(e=>e.checked_in_at).length,1);
       assert.equal((await request('/reset',{method:'POST',body:{confirmation:'RESET ATTENDANCE'}})).response.status,200);
       let state=(await request('/state')).data;assert.equal(state.employees.filter(e=>e.checked_in_at).length,0);assert.equal(state.employees.length,3);assert.ok(state.history.some(h=>h.action==='ATTENDANCE_RESET'));assert.ok(state.history.some(h=>h.action==='CHECKED_IN'));
-      assert.equal((await request(`/employees/${employeeId}`,{method:'DELETE'})).response.status,200);state=(await request('/state')).data;assert.equal(state.employees.length,2);assert.ok(state.history.some(h=>h.action==='EMPLOYEE_DELETED'&&h.employee_code==='EMP-001'));
+      assert.equal((await request(`/employees/${employeeId}`,{method:'DELETE'})).response.status,200);state=(await request('/state')).data;assert.equal(state.employees.length,2);assert.ok(state.history.some(h=>h.action==='EMPLOYEE_DELETED'&&h.employee_name==='Maria Angela Santos'));
       const history=(await request('/history?page=1')).data;assert.equal(history.total,state.history.length);assert.ok(history.items.some(h=>h.action==='EMPLOYEE_DELETED'));
     });
     await t.test('password changes invalidate other sessions and logout ends access',async()=>{
