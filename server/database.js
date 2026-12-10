@@ -1,10 +1,14 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, resolve, join } from 'node:path';
 
 export const DEPARTMENTS = ['ADMIN', 'BAR', 'CANTEEN', 'CONCIERGE', 'HOUSEKEEPING', 'IT', 'MAINTENANCE', 'MARKETING', 'SLOT MACHINE TECHNICIAN', 'TREASURY'];
 
-export function openDatabase(path = process.env.DB_PATH || 'data/attendance.sqlite') {
+export function databasePath(env = process.env) {
+  return env.DB_PATH || (env.RAILWAY_VOLUME_MOUNT_PATH ? join(env.RAILWAY_VOLUME_MOUNT_PATH,'attendance.sqlite') : 'data/attendance.sqlite');
+}
+
+export function openDatabase(path = databasePath()) {
   if (path !== ':memory:') mkdirSync(dirname(resolve(path)), { recursive: true });
   const db = new DatabaseSync(path);
   db.exec(`PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;

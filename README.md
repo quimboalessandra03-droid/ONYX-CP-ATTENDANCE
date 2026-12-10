@@ -31,6 +31,25 @@ You can also double-click `Start Attendance.cmd` after installing dependencies.
 5. **Attendance Reports** provides a print-ready A4 report and Excel/PDF downloads, including event date, attendance totals, department summaries, check-in times, and verification signatures (PDF/print).
 6. To correct a check-in, an administrator clicks the reset icon beside the employee and provides a reason. The correction and original check-in time remain in history. Attendance resets require typing a confirmation phrase and preserve employees and history.
 
+## Railway deployment and the permanent administrator account
+
+The first account created during setup is saved as the administrator. On later visits, users sign in with that same name and password. Sessions expire after 12 hours, but expiration does not delete the account or reopen setup. The server refuses further setup requests once an account exists.
+
+For the account and attendance to survive a Railway restart or redeploy, attach a **Volume** to the attendance service and mount it at `/data`. Set the following service variables:
+
+```text
+PUBLIC_ORIGIN=https://onyx-cp-attendance-production.up.railway.app
+DB_PATH=/data/attendance.sqlite
+HOST=0.0.0.0
+COOKIE_SECURE=true
+```
+
+Deploy the updated code, then create the administrator account once. The server also detects `RAILWAY_PUBLIC_DOMAIN` and `RAILWAY_VOLUME_MOUNT_PATH` automatically when explicit overrides are not set. It validates browser requests against the configured public HTTPS origin, rather than the container's internal HTTP address.
+
+If an account or attendance data already exists in a different database location, back up and transfer that database to the volume before switching `DB_PATH`. A new empty path opens first-run setup; it does not recover an old account. Keep one replica for this SQLite-backed service and retain the volume for as long as the account and records are needed. Do not delete the volume when redeploying.
+
+The volume must be attached in Railway; adding these variables alone does not create persistent storage. Confirm the mount and database path before collecting event attendance. Reference: https://docs.railway.com/volumes.
+
 ## Departments
 
 ADMIN, BAR, CANTEEN, CONCIERGE, HOUSEKEEPING, IT, MAINTENANCE, MARKETING, SLOT MACHINE TECHNICIAN, TREASURY.

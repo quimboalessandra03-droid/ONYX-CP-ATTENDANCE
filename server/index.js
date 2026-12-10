@@ -6,18 +6,21 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Readable } from 'node:stream';
 import ExcelJS from 'exceljs';
-import { openDatabase, transaction } from './database.js';
+import { openDatabase, transaction, databasePath } from './database.js';
+import { deploymentSettings } from './deployment.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const db = openDatabase();
+const deployment = deploymentSettings();
+const dbPath = databasePath();
+const db = openDatabase(dbPath);
 const app = express();
 app.disable('x-powered-by');
-// The ngrok agent connects locally and appends its verified forwarding values.
-// Trust only a local proxy and use its final scheme, rather than a client prefix.
-app.set('trust proxy', 'loopback');
+// Railway terminates HTTPS outside the container; local tunnels connect over loopback.
+// A configured public origin remains authoritative for browser mutation requests.
+app.set('trust proxy', deployment.railway ? 1 : 'loopback');
 app.use((req,res,next) => {
   const local = ['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
-  if (local && req.headers['x-forwarded-proto']) {
+  if ((local || deployment.railway) && req.headers['x-forwarded-proto']) {
     const scheme = req.headers['x-forwarded-proto'].split(',').at(-1).trim().toLowerCase();
     if (!['http','https'].includes(scheme)) return res.status(400).json({error:'Invalid forwarded request scheme.'});
     req.headers['x-forwarded-proto'] = scheme;
@@ -30,7 +33,8 @@ app.use((req, res, next) => {
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'same-origin');
   if (req.path.startsWith('/api')) res.setHeader('Cache-Control', 'no-store');
-  if (!['GET','HEAD','OPTIONS'].includes(req.method) && req.headers.origin && req.headers.origin !== `${req.protocol}://${req.get('host')}`) return res.status(403).json({ error: 'Request origin is not allowed.' });
+  const expectedOrigin = deployment.publicOrigin || `${req.protocol}://${req.get('host')}`;
+  if (!['GET','HEAD','OPTIONS'].includes(req.method) && req.headers.origin && req.headers.origin !== expectedOrigin) return res.status(403).json({ error: 'Request origin is not allowed.' });
   next();
 });
 app.use(express.json({ limit: '3mb' }));
@@ -49,7 +53,7 @@ function login(req, res, user) {
   const token = randomBytes(32).toString('hex');
   db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now());
   db.prepare('INSERT INTO sessions VALUES (?,?,?)').run(hashToken(token), user.id, Date.now() + 12 * 60 * 60 * 1000);
-  res.cookie('noel_session', token, { httpOnly: true, sameSite: 'strict', secure: req.secure || process.env.COOKIE_SECURE === 'true', maxAge: 12 * 60 * 60 * 1000, path: '/' });
+  res.cookie('noel_session', token, { httpOnly: true, sameSite: 'strict', secure: req.secure || deployment.publicOrigin.startsWith('https:') || process.env.COOKIE_SECURE === 'true', maxAge: 12 * 60 * 60 * 1000, path: '/' });
 }
 app.get('/api/health', (req,res) => res.json({ok:true,service:'onyx-attendance'}));
 app.use('/api', (req, res, next) => {
@@ -249,6 +253,9 @@ if(process.argv.includes('--dev')) {
   app.use(vite.middlewares);
 } else { app.use(express.static(resolve(root,'dist'))); app.get('/{*path}', (req,res)=>res.sendFile(resolve(root,'dist/index.html'))); }
 const port=Number(process.env.PORT)||3000;
-server.listen(port,process.env.HOST || '127.0.0.1',()=>console.log(`\n  Onyx Casino Attendance is ready at http://${process.env.HOST || '127.0.0.1'}:${port}\n  Database: ${process.env.DB_PATH || 'data/attendance.sqlite'}\n`));
+server.listen(port,deployment.host,()=>{
+  console.log(`\n  Onyx Casino Attendance is ready at http://${deployment.host}:${port}\n  Database: ${dbPath}\n  Public origin: ${deployment.publicOrigin || 'same as the incoming request'}\n`);
+  if (deployment.railway && !process.env.RAILWAY_VOLUME_MOUNT_PATH) console.warn('Attach a Railway volume before creating the administrator account. Without persistent storage, redeploying can erase accounts and attendance.');
+});
 function shutdown(){ for(const [client] of clients) client.end(); server.close(()=>{db.close();process.exit(0);}); }
 process.on('SIGTERM',shutdown);process.on('SIGINT',shutdown);
