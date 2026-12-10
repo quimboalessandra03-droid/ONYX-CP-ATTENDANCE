@@ -15,6 +15,11 @@
 .import-mapping>p { margin-bottom: 18px; font-size: 13px; line-height: 1.6; }
 .import-mapping select { width: 100%; min-width: 0; text-overflow: ellipsis; }
 .import-mapping .btn { min-height: 44px; max-width: 100%; }
+.import-preview-table { max-height: min(45vh,420px); overflow: auto; overscroll-behavior: contain; }
+.import-preview-table .report-table { min-width: 0; table-layout: fixed; }
+.import-preview-table thead { position: sticky; top: 0; background: #f8f6f1; z-index: 1; }
+.import-preview-table th:first-child { width: 65%; }
+.import-preview-table td { overflow-wrap: anywhere; }
 @media(max-width:900px) {
   .employee-table td.employee-cell { grid-column: 1/-1; grid-row: 1; }
   .employee-table td.department-cell { grid-column: 1; grid-row: 2; padding-left: 0; }

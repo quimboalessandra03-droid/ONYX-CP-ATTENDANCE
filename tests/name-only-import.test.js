@@ -46,7 +46,7 @@ test('names-only imports, later bulk assignment, and ID-free reports',async()=>{
     masterSheet.getCell('B4').value='Masterlist First';masterSheet.getCell('B5').value='Masterlist Last';
     for(const column of ['C','D','E','F'])masterSheet.getCell(column+'4').value='ONYX';
     const masterBytes=Buffer.from(await masterlist.xlsx.writeBuffer());
-    const selection=await preview(masterBytes,'masterlist.xlsx');assert.equal(selection.needsMapping,true);assert.equal(selection.mapping.startRow,4);assert.deepEqual(selection.employees,[]);
+    const selection=await preview(masterBytes,'masterlist.xlsx');assert.equal(selection.needsMapping,undefined);assert.equal(selection.errorCount,0);assert.deepEqual(selection.employees.map(e=>e.full_name),['Masterlist First','Masterlist Last']);assert.equal(selection.mapping,undefined);
     const masterPreview=await preview(masterBytes,'masterlist.xlsx',{sheetId:masterSheet.id,nameColumn:2,departmentColumn:0,startRow:4});
     assert.equal(masterPreview.errorCount,0);assert.deepEqual(masterPreview.employees.map(e=>e.full_name),['Masterlist First','Masterlist Last']);assert.ok(masterPreview.employees.every(e=>e.department_id===0));
     assert.equal((await request('/import','POST',{employees:masterPreview.employees})).data.added,2);
