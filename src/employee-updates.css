@@ -10,6 +10,11 @@
 .bulk-assignment>strong { color: #8a6b32; font-size: 14px; margin-right: auto; }
 .bulk-assignment>select { width: auto; min-width: 190px; max-width: 100%; }
 .bulk-assignment .btn { min-height: 44px; }
+.import-mapping { margin-top: 20px; padding: 18px; background: #fbf5e8; border: 1px solid #ead9b3; border-radius: 10px; }
+.import-mapping h3 { margin: 0 0 8px; font-size: 16px; }
+.import-mapping>p { margin-bottom: 18px; font-size: 13px; line-height: 1.6; }
+.import-mapping select { width: 100%; min-width: 0; text-overflow: ellipsis; }
+.import-mapping .btn { min-height: 44px; max-width: 100%; }
 @media(max-width:900px) {
   .employee-table td.employee-cell { grid-column: 1/-1; grid-row: 1; }
   .employee-table td.department-cell { grid-column: 1; grid-row: 2; padding-left: 0; }

@@ -31,7 +31,7 @@ test('names-only imports, later bulk assignment, and ID-free reports',async()=>{
   let server,cookie='',logs='';
   async function start(){server=spawn(process.execPath,['server/index.js'],{env:{...process.env,PORT:String(port),DB_PATH:join(temp,'test.sqlite')},stdio:['ignore','pipe','pipe']});server.stdout.on('data',b=>logs+=b);server.stderr.on('data',b=>logs+=b);for(let i=0;i<100;i++){try{if((await fetch(base+'/api/health')).ok)return;}catch{}if(server.exitCode!==null)throw new Error(logs);await delay(100);}throw new Error(logs);}
   async function request(path,method='GET',body){const response=await fetch(base+'/api'+path,{method,headers:{Cookie:cookie,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});return {status:response.status,data:await response.json()};}
-  async function preview(content,filename){const response=await fetch(base+'/api/import/preview',{method:'POST',headers:{Cookie:cookie,'Content-Type':'application/octet-stream','X-File-Name':filename},body:content});assert.equal(response.status,200);return response.json();}
+  async function preview(content,filename,options){const response=await fetch(base+'/api/import/preview',{method:'POST',headers:{Cookie:cookie,'Content-Type':'application/octet-stream','X-File-Name':filename,...(options?{'X-Import-Options':encodeURIComponent(JSON.stringify(options))}:{})},body:content});assert.equal(response.status,200);return response.json();}
   try{
     await start();const setup=await fetch(base+'/api/setup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'Import Administrator',password:'test',eventName:'Onyx Christmas',eventDate:'2026-12-12'})});assert.equal(setup.status,201);cookie=setup.headers.get('set-cookie').split(';')[0];
     const names=await preview('Full Name\nMaria Santos\nDaniel Cruz\nmaria   santos\n','names.csv');
@@ -42,6 +42,15 @@ test('names-only imports, later bulk assignment, and ID-free reports',async()=>{
     const excel=await preview(Buffer.from(await workbook.xlsx.writeBuffer()),'general-list.xlsx');assert.equal(excel.employees.length,2);assert.equal(excel.employees[0].full_name,'Ana Reyes');assert.ok(excel.employees.every(e=>e.department_id===0));
     await request('/import','POST',{employees:excel.employees});
     const single=await preview('Solo Employee','single.csv');assert.equal(single.employees[0].full_name,'Solo Employee');
+    const masterlist=new ExcelJS.Workbook(),masterSheet=masterlist.addWorksheet('General');
+    masterSheet.getCell('B4').value='Masterlist First';masterSheet.getCell('B5').value='Masterlist Last';
+    for(const column of ['C','D','E','F'])masterSheet.getCell(column+'4').value='ONYX';
+    const masterBytes=Buffer.from(await masterlist.xlsx.writeBuffer());
+    const selection=await preview(masterBytes,'masterlist.xlsx');assert.equal(selection.needsMapping,true);assert.equal(selection.mapping.startRow,4);assert.deepEqual(selection.employees,[]);
+    const masterPreview=await preview(masterBytes,'masterlist.xlsx',{sheetId:masterSheet.id,nameColumn:2,departmentColumn:0,startRow:4});
+    assert.equal(masterPreview.errorCount,0);assert.deepEqual(masterPreview.employees.map(e=>e.full_name),['Masterlist First','Masterlist Last']);assert.ok(masterPreview.employees.every(e=>e.department_id===0));
+    assert.equal((await request('/import','POST',{employees:masterPreview.employees})).data.added,2);
+    for(const employee of (await request('/state')).data.employees.filter(e=>e.full_name.startsWith('Masterlist ')))await request('/employees/'+employee.id,'DELETE');
     const mixed=await preview('Name,Department\nAssigned Employee,IT\nPending Employee,\nInvalid Employee,UNKNOWN\n','departments.csv');assert.equal(mixed.errorCount,1);assert.deepEqual(mixed.employees.map(e=>e.department_id),[6,0]);
     let state=(await request('/state')).data;assert.equal(state.employees.length,4);assert.ok(state.employees.every(e=>e.department==='UNASSIGNED'&&!('employee_id'in e)));
     const ids=state.employees.slice(0,2).map(e=>e.id);await request('/employees/'+ids[0]+'/check-in','POST');

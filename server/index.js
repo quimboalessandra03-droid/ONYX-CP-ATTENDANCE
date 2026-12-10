@@ -8,6 +8,7 @@ import { Readable } from 'node:stream';
 import ExcelJS from 'exceljs';
 import { openDatabase, transaction, databasePath } from './database.js';
 import { deploymentSettings } from './deployment.js';
+import { importLayout, cellText } from './employee-import.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const deployment = deploymentSettings();
@@ -196,27 +197,26 @@ app.post('/api/import/preview', admin, express.raw({ type:'application/octet-str
   try {
     if (!Buffer.isBuffer(req.body) || !req.body.length) fail('Choose an Excel (.xlsx) or CSV file.');
     const filename = decodeURIComponent(req.headers['x-file-name'] || '');
-    const workbook = new ExcelJS.Workbook(); let sheet;
-    if (/\.xlsx$/i.test(filename)) { await workbook.xlsx.load(req.body); sheet = workbook.worksheets[0]; }
-    else if (/\.csv$/i.test(filename)) sheet = await workbook.csv.read(Readable.from([req.body]), { map: value => value });
+    const workbook = new ExcelJS.Workbook();
+    if (/\.xlsx$/i.test(filename)) await workbook.xlsx.load(req.body);
+    else if (/\.csv$/i.test(filename)) await workbook.csv.read(Readable.from([req.body]), { map: value => value });
     else fail('Only .xlsx and .csv files are supported.');
-    if (!sheet || sheet.rowCount < 1) fail('The file contains no employees.');
-    if (sheet.rowCount > 10001) fail('Import up to 10,000 employees at a time.');
-    const cellText = c => c.value?.richText ? c.value.richText.map(x=>x.text).join('') : c.value?.formula ? String(c.value.result ?? '') : c.text;
-    const headers = sheet.getRow(1).values.map(v=>String(v||'').toLowerCase().replace(/[^a-z0-9]/g,''));
-    const find = aliases => headers.findIndex(h=>aliases.includes(h));
-    const nameCol = find(['fullname','fullnames','employeename','employeenames','name','names','employee','employees','employeefullname']), deptCol = find(['department','dept']);
-    // A one-column list can also be imported without a header row.
-    const populatedHeaders=sheet.getRow(1).values.slice(1).filter(v=>String(v||'').trim());
-    const headerless=nameCol<1 && populatedHeaders.length===1 && sheet.actualColumnCount===1;
-    if(nameCol<1&&!headerless) fail('Include a Full Name or Name column. Department is optional.');
+    let options={};
+    if(req.headers['x-import-options']) {
+      try { options=JSON.parse(decodeURIComponent(req.headers['x-import-options'])); } catch { fail('Choose valid import columns.'); }
+      if(!options||typeof options!=='object'||Array.isArray(options))fail('Choose valid import columns.');
+    }
+    const {sheet,nameColumn,departmentColumn,startRow,needsMapping,mapping}=importLayout(workbook,options);
+    if(needsMapping)return res.json({needsMapping:true,mapping,employees:[],errors:[],errorCount:0,skipped:0,duplicateRows:0});
     const employees = [], errors = [], seen = new Set();let duplicateRows=0;
-    for(let i=headerless?1:2; i<=sheet.rowCount; i++) {
+    let employeeRows=0;
+    for(let i=startRow; i<=sheet.rowCount; i++) {
       const row = sheet.getRow(i); if (!row.actualCellCount) continue;
       try {
-        const full_name = cellText(row.getCell(headerless?1:nameCol)).trim();
-        const dept = deptCol>0?cellText(row.getCell(deptCol)).trim().toUpperCase():'';
+        const full_name = cellText(row.getCell(nameColumn)).trim();
+        const dept = departmentColumn>0?cellText(row.getCell(departmentColumn)).trim().toUpperCase():'';
         if (!full_name && !dept) continue;
+        if(++employeeRows>10000)fail('Import up to 10,000 employees at a time.');
         const unassigned=['','UNASSIGNED','NOT ASSIGNED','N/A','-'].includes(dept);
         const department=unassigned?{id:0}:db.prepare('SELECT id FROM departments WHERE name=?').get(dept);
         const e = employeeInput({full_name,department_id:department?.id ?? -1});
@@ -226,7 +226,7 @@ app.post('/api/import/preview', admin, express.raw({ type:'application/octet-str
       } catch(error) { errors.push('Row '+i+': '+error.message); }
     }
     const existing = new Set(db.prepare('SELECT full_name FROM employees').all().map(e=>nameKey(e.full_name)));
-    res.json({ employees, errors:errors.slice(0,50), errorCount:errors.length, skipped:employees.filter(e=>existing.has(nameKey(e.full_name))).length, duplicateRows });
+    res.json({ employees, errors:errors.slice(0,50), errorCount:errors.length, skipped:employees.filter(e=>existing.has(nameKey(e.full_name))).length, duplicateRows, mapping });
   } catch(error) { next(error.status ? error : Object.assign(new Error('This file could not be read. Check the file format and try again.'),{status:400})); }
 });
 app.post('/api/import', admin, (req,res) => {
