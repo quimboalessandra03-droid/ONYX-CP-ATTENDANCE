@@ -2,7 +2,7 @@
 
 A complete local attendance application with a React interface and a persistent SQLite database. Includes 11 departments, including Internal Security, administrator/staff accounts, employee management, Excel/CSV imports, live check-ins, corrections and audit history, present-employee lists, and Excel/PDF/A4 print reports.
 
-Christmas decoration animates automatically: cascading warm lights, drifting snow, gold bokeh, sparkling stars, and swaying ornaments. There are no Play/Pause controls or saved paused settings. Employee tables stay clear of decorative overlays. Reduced-motion devices receive gentle light changes without falling snow or moving ornaments; effects stop while the tab is in the background.
+Christmas decoration plays automatically: a glass snow globe, rotating 3D gift boxes, floating metallic ornaments, cascading warm lights, drifting snow, and sparkling stars. The Christmas scene uses its requested full animation without Play/Pause controls or a saved paused setting. Employee tables stay clear of decorative overlays, and effects stop while the tab is in the background.
 
 ## Run
 

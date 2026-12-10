@@ -7,7 +7,9 @@ import './christmas.css';
 import './responsive.css';
 import './employee-updates.css';
 import './christmas-motion.css';
-import { ChristmasGarland, ChristmasBanner, ChristmasTree, ChristmasAtmosphere, ChristmasSnow, ChristmasGlow } from './ChristmasAtmosphere.jsx';
+import './christmas-3d.css';
+import { ChristmasScene } from './ChristmasScene.jsx';
+import { ChristmasGarland, ChristmasBanner, ChristmasAtmosphere, ChristmasSnow, ChristmasGlow } from './ChristmasAtmosphere.jsx';
 
 const NAV = [ ['dashboard','Dashboard',LayoutDashboard],['employees','Employee Management',Users],['attendance','Attendance Checking',ClipboardCheck],['present','Present Employees',UserCheck],['reports','Attendance Reports',FileBarChart],['settings','Settings',Settings] ];
 const DEPT_COLORS = ['#a17b31','#b69246','#74706a','#9c804f','#b5a17b','#73624a','#bd964b','#8f8065','#a58e5d','#817975','#5f7568'];
@@ -25,7 +27,7 @@ async function api(url, options={}) {
 function Button({children,icon:Icon,variant='',className='',loading=false,...props}) { return <button className={`btn ${variant} ${className}`} disabled={loading || props.disabled} {...props}>{loading?<LoaderCircle size={16} className="spin"/>:Icon&&<Icon size={16}/>} {children}</button>; }
 function Field({label,children,hint}) { return <label className="field"><span>{label}</span>{children}{hint&&<small>{hint}</small>}</label>; }
 function Brand({light=false}) { return <div className={`brand ${light?'light':''}`}><span className="brand-mark"><img src="/onyx-logo.png" alt="Onyx Casino logo"/></span><div><strong>ONYX<span>CASINO</span></strong><small>CHRISTMAS PARTY</small></div></div>; }
-function HolidayArt({className=''}) { return <ChristmasTree className={className}/>; }
+function HolidayArt({className=''}) { return <ChristmasScene className={className}/>; }
 
 function Auth({needsSetup,onLogin}) {
   const [busy,setBusy]=useState(false), [error,setError]=useState('');

@@ -51,14 +51,6 @@
   .christmas-snowflake:nth-child(n+19) { display: none; }
   .festive-orb:nth-child(n+4),.festive-sparkle:nth-child(n+9) { display: none; }
 }
-@media(prefers-reduced-motion:reduce) {
-  .christmas-snow { display: none; }
-  .christmas-atmosphere :is(.tree-bauble,.tree-hanging-star,.banner-ornament,.festive-orb) { animation: none !important; }
-  .christmas-atmosphere :is(.festive-bulb,.tree-light,.tree-halo,.tree-topper,.festive-sparkle,.holiday-star,.christmas-banner-mark>svg:last-child),
-  .christmas-banner::before,.christmas-banner::after,.sidebar-event::after { animation: onyx-soft-glow 10s ease-in-out infinite !important; }
-  .christmas-background-idle .christmas-decoration,
-  .christmas-background-idle .christmas-banner::before,.christmas-background-idle .christmas-banner::after,.christmas-background-idle .sidebar-event::after { animation-play-state: paused !important; }
-}
 @media print {
   .christmas-atmosphere { min-height: 0; }
   .christmas-snow,.christmas-ambience,.banner-ornaments { display: none !important; }
