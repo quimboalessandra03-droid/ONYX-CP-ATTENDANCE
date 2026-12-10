@@ -1,30 +1,31 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
-import { Pause, Play, Sparkles, TreePine } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Sparkles, TreePine } from 'lucide-react';
 
-const ChristmasMotion = createContext(null);
 export function ChristmasAtmosphere({children}) {
-  const [preference,setPreference]=useState(()=>{try{return localStorage.getItem('onyx-christmas-motion');}catch{return null;}});
-  const [reduced,setReduced]=useState(()=>matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [hidden,setHidden]=useState(document.hidden);
-  const enabled=preference==='playing'||(preference!=='paused'&&!reduced);
   useEffect(()=>{
-    const media=matchMedia('(prefers-reduced-motion: reduce)'),onMotion=()=>setReduced(media.matches),onVisibility=()=>setHidden(document.hidden);
-    media.addEventListener('change',onMotion);document.addEventListener('visibilitychange',onVisibility);
-    return()=>{media.removeEventListener('change',onMotion);document.removeEventListener('visibilitychange',onVisibility);};
+    const onVisibility=()=>setHidden(document.hidden);
+    document.addEventListener('visibilitychange',onVisibility);
+    return()=>document.removeEventListener('visibilitychange',onVisibility);
   },[]);
-  function toggle(){const next=enabled?'paused':'playing';setPreference(next);try{localStorage.setItem('onyx-christmas-motion',next);}catch{}}
-  return <ChristmasMotion.Provider value={{enabled,toggle}}><div className={`christmas-atmosphere ${enabled?'christmas-motion-enabled':''} ${!enabled||hidden?'christmas-motion-paused':''}`}>{children}</div></ChristmasMotion.Provider>;
-}
-
-export function ChristmasMotionButton({showLabel=false}) {
-  const {enabled,toggle}=useContext(ChristmasMotion);
-  const label=enabled?'Pause Christmas effects':'Play Christmas effects';
-  const Icon=enabled?Pause:Play;
-  return <button type="button" className={`christmas-motion-button ${showLabel?'with-label':''}`} onClick={toggle} aria-label={label} aria-pressed={!enabled} title={label}><Icon size={16}/>{showLabel&&<span>{label}</span>}</button>;
+  return <div className={`christmas-atmosphere christmas-motion-enabled ${hidden?'christmas-background-idle':''}`}>{children}</div>;
 }
 
 export function ChristmasSnow({className=''}) {
-  return <div className={`christmas-snow ${className}`} aria-hidden="true">{Array.from({length:24},(_,i)=><span className={`christmas-decoration christmas-snowflake ${i%5===0?'snow-star':''}`} key={i} style={{'--snow-left':`${(i*37+8)%100}%`,'--snow-delay':`${-i*1.7}s`,'--snow-duration':`${12+i%7*2}s`,'--snow-size':`${i%5===0?11:3+i%3}px`,'--snow-drift':`${i%2?24:-18}px`,'--snow-opacity':i%5===0?'.48':'.36'}}>{i%5===0?'✧':''}</span>)}</div>;
+  return <div className={`christmas-snow ${className}`} aria-hidden="true">{Array.from({length:36},(_,i)=><span className={`christmas-decoration christmas-snowflake ${i%6===0?'snow-star':''}`} key={i} style={{'--snow-left':`${(i*37+8)%100}%`,'--snow-delay':`${-i*1.37}s`,'--snow-duration':`${7+i%7}s`,'--snow-size':`${i%6===0?14:3+i%4}px`,'--snow-drift':`${i%2?35:-28}px`,'--snow-opacity':i%6===0?'.72':'.58'}}>{i%6===0?'✦':''}</span>)}</div>;
+}
+
+export function ChristmasGlow() {
+  return <div className="christmas-ambience" aria-hidden="true">
+    {[0,1,2,3,4].map(i=><span key={i} className="christmas-decoration festive-orb" style={{'--orb-left':`${58+i*8}%`,'--orb-top':`${15+(i*31)%70}%`,'--orb-size':`${80+i%3*35}px`,'--orb-delay':`${-i*1.5}s`}}/>)}
+    {[0,1,2,3,4,5].map(i=><span key={i} className="christmas-decoration festive-sparkle" style={{left:`${57+(i*13)%40}%`,top:`${12+(i*17)%73}%`,animationDelay:`${-i*.8}s`}}>✦</span>)}
+  </div>;
+}
+
+function BannerOrnaments() {
+  return <svg className="banner-ornaments" viewBox="0 0 160 100" aria-hidden="true" fill="none">
+    {[[35,43,14],[84,64,19],[130,32,11]].map(([x,y,r],i)=><g key={i} className="christmas-decoration banner-ornament" style={{transformOrigin:`${x}px 0px`,animationDelay:`${-i*1.7}s`}}><path d={`M${x} 0V${y-r-5}`} stroke="#d8b66c" strokeOpacity=".55"/><rect x={x-4} y={y-r-5} width="8" height="5" rx="1" fill="#d9b96b"/><circle cx={x} cy={y} r={r} fill={i===1?'#9a4948':'#cba65c'} stroke="#f6d68e" strokeOpacity=".7"/><path d={`M${x-r*.6} ${y-r*.25}q${r*.6} ${-r*.7} ${r*1.2} 0`} stroke="#ffe7b6" strokeOpacity=".55" strokeWidth="2"/><circle cx={x-r*.3} cy={y+r*.2} r="2" fill="#ffe6ad" fillOpacity=".45"/></g>)}
+  </svg>;
 }
 
 export function ChristmasGarland() {
@@ -38,7 +39,7 @@ export function ChristmasGarland() {
       </defs>
       {Array.from({length:16},(_,i)=><use key={i} href="#pine-branch" transform={`translate(${i*82} -1) rotate(${i%2?8:-6})`}/>)}
       <path d="M0 12Q50 33 100 12T200 12T300 12T400 12T500 12T600 12T700 12T800 12T900 12T1000 12T1100 12T1200 12" stroke="#b196554f" strokeWidth="1"/>
-      {Array.from({length:24},(_,i)=><g className="christmas-decoration festive-bulb" key={i} style={{animationDelay:`${i%5*.5}s`}} transform={`translate(${i*50+25} ${i%2?18:23})`}><path d="M0-7V0" stroke="#ae9558"/><ellipse cy="3" rx="3" ry="4.5" fill={i%5===0?'#b85146':'#f2d48d'}/><ellipse cy="3" rx="6" ry="8" fill={i%5===0?'#b851461c':'#f2d48d1c'}/></g>)}
+      {Array.from({length:24},(_,i)=><g className="christmas-decoration festive-bulb" key={i} style={{animationDelay:`${-i*.28}s`}} transform={`translate(${i*50+25} ${i%2?18:23})`}><path d="M0-7V0" stroke="#ae9558"/><ellipse className="bulb-halo" cy="3" rx="10" ry="12" fill={i%5===0?'#e37e5c35':'#f8d88b40'}/><ellipse cy="3" rx="3.5" ry="5" fill={i%5===0?'#e78568':'#ffe4a3'}/><ellipse cy="2" rx="1.2" ry="2" fill="#fff7db"/></g>)}
     </svg>
   </div>;
 }
@@ -50,7 +51,7 @@ export function ChristmasBanner() {
     <div className="christmas-banner-copy"><span>THE SEASON OF TOGETHERNESS</span><strong>Merry Christmas, Onyx family.</strong></div>
     <div className="christmas-banner-wish"><span className="christmas-decoration holiday-star" aria-hidden="true">✧</span><span>May your days be<br/><b>merry & bright.</b></span></div>
     <svg className="banner-holly" viewBox="0 0 180 100" aria-hidden="true" fill="none"><path d="m175 98-95-62M175 98 120 7M175 98 50 85" stroke="#ac935a" strokeOpacity=".45"/>{[0,1,2,3,4,5].map(i=><g key={i} transform={`translate(${157-i*13} ${86-i*8}) rotate(-34)`}><path d="M0 0Q-14-30-26-28Q-21-6 0 0" fill="#36533e"/><path d="M0 0Q10-30 22-29Q19-6 0 0" fill="#2b4634"/></g>)}<circle cx="157" cy="78" r="5" fill="#b96558"/><circle cx="147" cy="84" r="5" fill="#9c4944"/><circle cx="157" cy="89" r="5" fill="#c18261"/></svg>
-    <ChristmasMotionButton/>
+    <BannerOrnaments/>
   </section>;
 }
 
@@ -63,14 +64,15 @@ export function ChristmasTree({className=''}) {
     </defs>
     <circle className="christmas-decoration tree-halo" cx="228" cy="135" r="124" fill="url(#festive-glow)"/>
     <circle cx="228" cy="135" r="104" stroke="#dabd7730" strokeDasharray="1 8"/>
-    <path d="M109 0V49M312 0V67M155 0V25" stroke="#c5aa715c"/>
-    <path className="christmas-decoration tree-hanging-star" d="m155 26 2 5 6 1-4 4 1 6-5-3-5 3 1-6-4-4 6-1Z" fill="#dfbf77"/>
+    <g className="christmas-decoration tree-hanging-star"><path d="M155 0V25" stroke="#c5aa715c"/><path d="m155 26 2 5 6 1-4 4 1 6-5-3-5 3 1-6-4-4 6-1Z" fill="#dfbf77"/></g>
     <g className="christmas-decoration tree-bauble tree-bauble-left">
+    <path d="M109 0V49" stroke="#c5aa715c"/>
     <rect x="104" y="49" width="10" height="5" rx="1.5" fill="#c4a059"/>
     <circle cx="109" cy="67" r="14" fill="#752f32" stroke="#d3ad6270"/>
     <path d="M101 62q8-8 15 0" stroke="#d89c895e" strokeWidth="2"/>
     </g>
     <g className="christmas-decoration tree-bauble tree-bauble-right">
+    <path d="M312 0V67" stroke="#c5aa715c"/>
     <rect x="307" y="66" width="10" height="5" rx="1.5" fill="#c4a059"/>
     <circle cx="312" cy="84" r="13" fill="url(#festive-gold)"/>
     <path d="M304 80q7-8 15 0" stroke="#fff0be" strokeOpacity=".6"/>
