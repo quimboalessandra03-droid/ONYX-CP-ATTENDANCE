@@ -30,7 +30,7 @@ You can also double-click `Start Attendance.cmd` after installing dependencies.
 4. In **Attendance Checking**, choose a department or search by name, then click **PRESENT**. Ctrl/⌘ + K jumps to employee search. The database prevents duplicate attendance, including simultaneous requests.
 5. **Present Employees** updates automatically. Sort by employee name or department and filter/search the list. Excel/PDF/print exports always include the entire event's present list and all department summaries, regardless of screen filters.
 6. **Attendance Reports** provides a print-ready A4 report and Excel/PDF downloads, including event date, attendance totals, department summaries, check-in times, and verification signatures (PDF/print).
-7. To correct a check-in, an administrator clicks the reset icon beside the employee and provides a reason. The correction and original check-in time remain in history. Attendance resets require typing a confirmation phrase and preserve employees and history.
+7. To reverse a mistaken check-in, an administrator clicks **Unpresent** beside the employee in **Attendance Checking** or **Present Employees**, provides a reason, and clicks **Mark as unpresent**. The employee returns to **Not yet present**, leaves the present list, and can be checked in again. The correction and original check-in time remain in history. Attendance resets require typing a confirmation phrase and preserve employees and history.
 
 ## Railway deployment and the permanent administrator account
 
