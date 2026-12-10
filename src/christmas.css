@@ -27,13 +27,6 @@ body {
   height: 38px;
   display: block;
 }
-.festive-bulb, .tree-light {
-  animation: christmas-glow 4s ease-in-out 3;
-}
-@keyframes christmas-glow {
-  0%, 100% { opacity: .72; }
-  50% { opacity: 1; filter: drop-shadow(0 0 3px #ffe8ae90); }
-}
 .christmas-banner {
   position: relative;
   isolation: isolate;
@@ -193,9 +186,6 @@ body {
   .hero h2 { max-width: 100%; }
   .hero h2::after { display: none; }
   .hero > .holiday-art { right: -95px; top: 40px; opacity: .28; }
-}
-@media(prefers-reduced-motion:reduce) {
-  .festive-bulb,.tree-light { animation: none; }
 }
 @media print {
   .christmas-garland,.christmas-banner { display: none !important; }
