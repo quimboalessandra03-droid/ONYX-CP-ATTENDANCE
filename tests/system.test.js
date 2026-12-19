@@ -10,7 +10,7 @@ import ExcelJS from 'exceljs';
 test('attendance application end-to-end', async t => {
   const temp=await mkdtemp(join(tmpdir(),'noel-attendance-test-'));
   const port=19000+Math.floor(Math.random()*10000),base=`http://127.0.0.1:${port}`;
-  let server,cookie='',staffCookie='',logs='';
+  let server,cookie='',adminCookie='',logs='';
   async function start() {
     server=spawn(process.execPath,['server/index.js'],{env:{...process.env,PORT:String(port),DB_PATH:join(temp,'test.sqlite')},stdio:['ignore','pipe','pipe']});
     server.stdout.on('data',b=>logs+=b);server.stderr.on('data',b=>logs+=b);
@@ -28,7 +28,7 @@ test('attendance application end-to-end', async t => {
       assert.equal((await request('/session')).data.needsSetup,true);
       assert.equal((await request('/setup',{method:'POST',body:{name:'Admin',password:'',eventName:'Team Christmas',eventDate:'2026-12-18'}})).response.status,400);
       const r=await request('/setup',{method:'POST',body:{name:'Alexandra Santos',password:'1',eventName:'Team Christmas 2026',eventDate:'2026-12-18'}});
-      assert.equal(r.response.status,201);cookie=r.response.headers.get('set-cookie').split(';')[0];
+      assert.equal(r.response.status,201);assert.equal(r.data.user.is_superadmin,1);cookie=r.response.headers.get('set-cookie').split(';')[0];
       assert.match(r.response.headers.get('set-cookie'),/HttpOnly/);assert.match(r.response.headers.get('set-cookie'),/SameSite=Strict/);
       const signedIn=await request('/login',{method:'POST',body:{name:'alexandra santos',password:'1'},cookieOverride:''});
       assert.equal(signedIn.response.status,200);assert.equal(signedIn.data.user.name,'Alexandra Santos');
@@ -53,18 +53,18 @@ test('attendance application end-to-end', async t => {
       assert.equal((await request(`/employees/${employeeId}`,{method:'PUT',body:{employee_id:'EMP-001',full_name:'Maria Angela Santos',department_id:6}})).response.status,200);
       assert.equal((await request('/state')).data.employees[0].department,'IT');
     });
-    await t.test('staff can check in but cannot manage or correct records',async()=>{
-      assert.equal((await request('/users',{method:'POST',body:{name:'Event Staff',password:'2',role:'staff'}})).response.status,201);
-      assert.equal((await request('/users',{method:'POST',body:{name:'event staff',password:'2',role:'staff'}})).response.status,409);
-      const r=await request('/login',{method:'POST',body:{name:'Event Staff',password:'2'},cookieOverride:''});assert.equal(r.response.status,200);staffCookie=r.response.headers.get('set-cookie').split(';')[0];
-      for(const path of ['/employees','/employees/assign-department','/reset','/users','/import'])assert.equal((await request(path,{method:'POST',body:{},cookieOverride:staffCookie})).response.status,403);
-      assert.equal((await request(`/employees/${employeeId}/check-in`,{method:'DELETE',body:{reason:'Test'},cookieOverride:staffCookie})).response.status,403);
-      assert.equal((await request('/users',{cookieOverride:staffCookie})).response.status,403);
+    await t.test('Admins can manage the event but cannot edit account credentials',async()=>{
+      assert.equal((await request('/users',{method:'POST',body:{name:'Event Admin',password:'2',role:'admin'}})).response.status,201);
+      assert.equal((await request('/users',{method:'POST',body:{name:'event admin',password:'2',role:'admin'}})).response.status,409);
+      const r=await request('/login',{method:'POST',body:{name:'Event Admin',password:'2'},cookieOverride:''});assert.equal(r.response.status,200);adminCookie=r.response.headers.get('set-cookie').split(';')[0];
+      assert.equal(r.data.user.is_superadmin,0);
+      assert.equal((await request(`/users/${r.data.user.id}`,{method:'PUT',body:{name:'Not allowed'},cookieOverride:adminCookie})).response.status,403);
+      assert.equal((await request('/users',{cookieOverride:adminCookie})).response.status,200);
     });
     await t.test('concurrent check-ins produce exactly one record and real-time update',async()=>{
       const controller=new AbortController();
       const stream=await fetch(`${base}/api/stream`,{headers:{Cookie:cookie},signal:controller.signal});assert.equal(stream.headers.get('content-encoding'),null);const reader=stream.body.getReader();await reader.read();
-      const results=await Promise.all(Array.from({length:10},()=>request(`/employees/${employeeId}/check-in`,{method:'POST',cookieOverride:staffCookie})));
+      const results=await Promise.all(Array.from({length:10},()=>request(`/employees/${employeeId}/check-in`,{method:'POST',cookieOverride:adminCookie})));
       assert.equal(results.filter(r=>r.data.alreadyCheckedIn===false).length,1);assert.equal(results.filter(r=>r.data.alreadyCheckedIn===true).length,9);
       const event=await Promise.race([reader.read(),delay(3000).then(()=>{throw new Error('No live update received');})]);assert.match(new TextDecoder().decode(event.value),/event: update/);controller.abort();
       const state=(await request('/state')).data;assert.equal(state.employees.filter(e=>e.checked_in_at).length,1);assert.equal(state.history.filter(h=>h.action==='CHECKED_IN').length,1);
@@ -91,11 +91,11 @@ test('attendance application end-to-end', async t => {
     });
     await t.test('Excel reports contain employee, timestamp, event, and department totals',async()=>{
       const compressed=await fetch(`${base}/api/state`,{headers:{Cookie:cookie,'Accept-Encoding':'gzip'}});assert.equal(compressed.headers.get('content-encoding'),'gzip');assert.equal((await compressed.json()).employees.length,3);
-      const response=await fetch(`${base}/api/export/present`,{headers:{Cookie:staffCookie}});assert.equal(response.status,200);assert.match(response.headers.get('content-disposition'),/\.xlsx/);
+      const response=await fetch(`${base}/api/export/present`,{headers:{Cookie:adminCookie}});assert.equal(response.status,200);assert.match(response.headers.get('content-disposition'),/\.xlsx/);
       const workbook=new ExcelJS.Workbook();await workbook.xlsx.load(Buffer.from(await response.arrayBuffer()));assert.equal(workbook.worksheets.length,3);
       const attendees=workbook.getWorksheet('Present employees');assert.equal(attendees.rowCount,2);assert.equal(attendees.getRow(2).getCell(1).text,'Maria Angela Santos');assert.match(attendees.getRow(2).getCell(3).text,/Z$/);
       const summary=workbook.getWorksheet('Department summary');assert.equal(summary.rowCount,14);assert.equal(summary.getRow(14).getCell(2).value,3);assert.equal(summary.getRow(14).getCell(3).value,1);const security=summary.getRows(2,12).find(row=>row.getCell(1).text==='INTERNAL SECURITY');assert.equal(security.getCell(2).value,1);assert.equal(security.getCell(3).value,0);
-      assert.equal((await fetch(`${base}/api/export/employees`,{headers:{Cookie:staffCookie}})).status,403);
+      assert.equal((await fetch(`${base}/api/export/employees`,{headers:{Cookie:adminCookie}})).status,200);
       for(const kind of ['employees','template']) assert.equal((await fetch(`${base}/api/export/${kind}`,{headers:{Cookie:cookie}})).status,200);
     });
     await t.test('event updates, reset confirmation, deletion, and history',async()=>{

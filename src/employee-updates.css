@@ -8,6 +8,15 @@
 .employee-table .selected-employee { background: #fbf5e6; }
 .department-badge.unassigned { color: #8b6c35; background: #fbf5e8; border-color: #ebdcb9; }
 .department-settings-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.account-row { gap: 12px; align-items: center; }
+.account-row .account-details { flex: 1; min-width: 0; }
+.account-details strong { display: block; overflow-wrap: anywhere; }
+.account-details .subtle-badge { display: inline-block; margin: 6px 0 0; white-space: normal; }
+.superadmin-badge { color: #8a6620; border-color: #dfc887; background: #faf2d9; }
+.account-row .account-edit { flex-shrink: 0; min-height: 44px; }
+.account-editor .inline-error { margin-bottom: 20px; }
+.password-visibility { min-height: 44px; margin-bottom: 8px; }
+@media(max-width:480px) { .account-row .account-edit { width: 100%; justify-content: center; } }
 .department-settings-list .subtle-badge { white-space: normal; overflow-wrap: anywhere; max-width: 100%; padding: 7px 10px; }
 .bulk-assignment { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 17px 23px; background: #fbf5e8; border-block: 1px solid #ead9b3; }
 .bulk-assignment>strong { color: #8a6b32; font-size: 14px; margin-right: auto; }

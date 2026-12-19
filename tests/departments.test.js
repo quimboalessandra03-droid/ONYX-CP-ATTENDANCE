@@ -16,10 +16,10 @@ test('administrators can add persistent departments used by employees, imports, 
   try{
     await start();assert.equal((await request('/departments','POST',{name:'Unauthenticated'},'')).status,401);
     const setup=await request('/setup','POST',{name:'Department Admin',password:'test',eventName:'Department Event',eventDate:'2026-12-19'});assert.equal(setup.status,201);cookie=setup.cookie;
+    await request('/users','POST',{name:'Department Admin Two',password:'test',role:'admin'});
+    const admin=await request('/login','POST',{name:'Department Admin Two',password:'test'},'');
+    assert.equal((await request('/departments','POST',{name:'Admin Created'},admin.cookie)).status,201);
     const initial=(await request('/state')).data;
-    await request('/users','POST',{name:'Department Staff',password:'test',role:'staff'});
-    const staff=await request('/login','POST',{name:'Department Staff',password:'test'},'');
-    assert.equal((await request('/departments','POST',{name:'Forbidden'},staff.cookie)).status,403);
     for(const name of ['', '   ', 42, 'X'.repeat(81)])assert.equal((await request('/departments','POST',{name})).status,400);
     const created=await request('/departments','POST',{name:'  human   resources  '});assert.equal(created.status,201);const department=created.data.department;assert.equal(department.name,'HUMAN RESOURCES');assert.ok(department.id>11);
     for(const name of ['Human Resources','ＨＵＭＡＮ　ＲＥＳＯＵＲＣＥＳ',' Unassigned '])assert.equal((await request('/departments','POST',{name})).status,409);

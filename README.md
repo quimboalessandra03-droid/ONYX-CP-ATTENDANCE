@@ -1,6 +1,6 @@
 # Onyx Casino — Christmas Party Employee Attendance
 
-A complete local attendance application with a React interface and a persistent SQLite database. Includes default departments such as Internal Security, administrator/staff accounts, employee management, Excel/CSV imports, live check-ins, corrections and audit history, present-employee lists, and Excel/PDF/A4 print reports. Administrators can add more departments from Employee Management or Settings.
+A complete local attendance application with a React interface and a persistent SQLite database. Includes default departments such as Internal Security, Admin and Superadmin accounts, employee management, Excel/CSV imports, live check-ins, corrections and audit history, present-employee lists, and Excel/PDF/A4 print reports. Admins can add more departments from Employee Management or Settings.
 
 Christmas decoration plays automatically: a glass snow globe, rotating 3D gift boxes, floating metallic ornaments, cascading warm lights, drifting snow, and sparkling stars. The Christmas scene uses its requested full animation without Play/Pause controls or a saved paused setting. Employee tables stay clear of decorative overlays, and effects stop while the tab is in the background.
 
@@ -28,7 +28,7 @@ You can also double-click `Start Attendance.cmd` after installing dependencies.
 
 1. Add employees in **Employee Management**, or upload an `.xlsx` or `.csv` file. **Full Name** (or **Name**) headers are recognized even after title/blank rows. Names-only lists and a single varying names column beside repeated company labels are detected automatically. All valid names appear in the scrollable preview. Column selection is available when several text columns make the layout ambiguous. Blank departments appear in **Unassigned**. Existing/repeated names are skipped; add namesakes individually when needed. Invalid department names are shown before importing, and imports are committed atomically. Successful imports open **Employee Management**, clear filters, and display the complete employee directory.
 2. After importing, filter **Employee Management** to **Unassigned**. Select employees using the checkboxes, choose a department, and click **Assign department**. You can also edit one employee at a time. Use **Add department** in Employee Management or Settings to create a new department; it becomes available in assignments, filters, imports, and reports. Department names are case-insensitive and duplicate names are rejected. Assigning departments preserves check-ins.
-3. In **Settings**, verify the event name/date and create individual administrator or event staff accounts. Staff can check in employees and access reports; only administrators can manage employees, correct attendance, import files, or reset records.
+3. In **Settings**, verify the event name/date and create individual Admin accounts. Admins can manage employees, departments, attendance, imports, and reports. Only Superadmin can edit user account names or reset another user's password.
 4. In **Attendance Checking**, choose a department or search by name, then click **PRESENT**. Ctrl/⌘ + K jumps to employee search. The database prevents duplicate attendance, including simultaneous requests.
 5. **Present Employees** updates automatically. Sort by employee name or department and filter/search the list. Excel/PDF/print exports always include the entire event's present list and all department summaries, regardless of screen filters.
 6. **Attendance Reports** provides a print-ready A4 report and Excel/PDF downloads, including event date, attendance totals, department summaries, check-in times, and verification signatures (PDF/print).
@@ -36,7 +36,11 @@ You can also double-click `Start Attendance.cmd` after installing dependencies.
 
 ## Railway deployment and the permanent administrator account
 
-The first account created during setup is saved as the administrator. On later visits, users sign in with that same name and password. Sessions expire after 12 hours, but expiration does not delete the account or reopen setup. The server refuses further setup requests once an account exists.
+The account access levels are **Admin** and **Superadmin**. On upgrade, the existing, uniquely named administrator **Elijah** is promoted to Superadmin once. Existing Event staff accounts become Admin accounts, with passwords and sessions retained. The upgrade preserves user IDs, employee assignments, attendance, and audit history. Promotion is recorded by account ID; renaming the Superadmin or creating another account named Elijah later does not grant new privileges. A fresh installation makes its first setup account Superadmin.
+
+After deployment, refresh the browser and open **Settings → User accounts**. Superadmin sees **Edit account** beside each user. Change the name, or enter and confirm a new password; leaving both password fields blank keeps the current password. Existing passwords are never displayed or returned by the API. Password resets revoke the affected user's previous sessions, and account changes are audited without saving passwords in history. Admins can create additional Admin accounts but cannot grant Superadmin access or edit other users' credentials.
+
+The first account created during setup is saved as Superadmin. On later visits, users sign in with that same name and password. Sessions expire after 12 hours, but expiration does not delete the account or reopen setup. The server refuses further setup requests once an account exists.
 
 For the account and attendance to survive a Railway restart or redeploy, attach a **Volume** to the attendance service and mount it at `/data`. Set the following service variables:
 
@@ -83,14 +87,14 @@ This option uses a free ngrok account to give the administration team an HTTPS l
 
 1. Create a free account at https://dashboard.ngrok.com/signup. A verified, digitally signed portable ngrok executable has been prepared in `.tools/ngrok/ngrok.exe` on this computer. If moving the project without this ignored tools folder, install ngrok from https://ngrok.com/download/windows instead.
 2. Copy **Your Authtoken** from the ngrok dashboard, double-click `Connect Internet Account.cmd`, and paste it at the hidden prompt. This saves it in ngrok's user configuration, not in the application source. Keep the token private and do not put it in chat. Account connection needs to be completed only once on this computer.
-3. Run `Start Attendance.cmd` and keep its window open. Set the actual event date in Settings, add/import the employees, and create separate administrator or event staff accounts. Choose a strong administrator password before sharing the public link.
+3. Run `Start Attendance.cmd` and keep its window open. Set the actual event date in Settings, add/import the employees, and create separate Admin accounts. Choose a strong administrator password before sharing the public link.
 4. Run `Start Internet Access.cmd`. It forwards only this app's local port and disables local request-body inspection. Share the printed **HTTPS Forwarding URL** with the administration team. It uses your assigned free ngrok development domain; no custom domain is needed.
 5. Visitors may see ngrok's free-plan welcome page first. They can choose **Visit** to continue, then sign in to the attendance application. ngrok documents a seven-day suppression cookie after this first visit.
 6. Test the URL from a phone using mobile data before event day. Verify sign-in, a test check-in and its correction, and Excel/PDF downloads. All devices should use the same shared URL for the event.
 7. Keep this PC plugged in and set Windows sleep to **Never while plugged in** during the event. The display can turn off. Keep the app and tunnel windows open and monitor the ngrok dashboard's Usage page.
 8. Export the final Excel/PDF reports after the event. Stop internet access with Ctrl+C in the ngrok window. Stop the attendance app before copying the `data` folder for a database backup. Restore your usual sleep setting afterward.
 
-The free plan currently includes **20,000 HTTP requests and 1 GB of outgoing data per month**. Its development-domain endpoints have no time limit, but exhausting the quota can stop access. Only event staff need to open the system; employees being checked in do not each need a browser session. The app compresses responses, excludes live streams from compression to preserve immediate updates, and avoids idle polling while connected. A large employee list, many operators, or frequent exports can still use the quota.
+The free plan currently includes **20,000 HTTP requests and 1 GB of outgoing data per month**. Its development-domain endpoints have no time limit, but exhausting the quota can stop access. Only event administrators need to open the system; employees being checked in do not each need a browser session. The app compresses responses, excludes live streams from compression to preserve immediate updates, and avoids idle polling while connected. A large employee list, many operators, or frequent exports can still use the quota.
 
 References: https://ngrok.com/docs/pricing-limits/free-plan-limits and https://ngrok.com/download/windows. These account limits can change; check the dashboard before the event.
 

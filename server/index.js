@@ -10,6 +10,7 @@ import { openDatabase, transaction, databasePath } from './database.js';
 import { deploymentSettings } from './deployment.js';
 import { importLayout, cellText } from './employee-import.js';
 import { registerDepartmentRoutes, normalizeDepartmentName } from './departments.js';
+import { registerUserManagementRoutes } from './user-management.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const deployment = deploymentSettings();
@@ -51,6 +52,7 @@ function textValue(value, label, max = 120) { if (typeof value !== 'string' || !
 function validDate(value) { const parsed = new Date(value); if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '') || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0,10) !== value) fail('Enter a valid event date.'); return value; }
 function audit(action, user, employee, note = '') { db.prepare('INSERT INTO history (event_id,employee_code,employee_name,department,action,actor,occurred_at,note) VALUES (1,?,?,?,?,?,?,?)').run(employee?.employee_id || null, employee?.full_name || null, employee?.department || null, action, user.name, now(), note); }
 function broadcast() { for (const [client, expires] of clients) { if (expires < Date.now()) { client.end(); clients.delete(client); } else client.write('event: update\ndata: {}\n\n'); } }
+function closeUserSessions(id) { for (const [client] of clients) { if (client.userId === id) { client.end(); clients.delete(client); } } }
 function login(req, res, user) {
   const token = randomBytes(32).toString('hex');
   db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now());
@@ -60,7 +62,7 @@ function login(req, res, user) {
 app.get('/api/health', (req,res) => res.json({ok:true,service:'onyx-attendance'}));
 app.use('/api', (req, res, next) => {
   const token = req.headers.cookie?.split(';').map(x=>x.trim()).find(x=>x.startsWith('noel_session='))?.slice(13);
-  if (token) req.user = db.prepare('SELECT u.id,u.name,u.role,s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires_at>?').get(hashToken(token), Date.now());
+  if (token) req.user = db.prepare('SELECT u.id,u.name,u.role,u.is_superadmin,s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires_at>?').get(hashToken(token), Date.now());
   next();
 });
 app.get('/api/session', (req, res) => res.json({ user: req.user || null, needsSetup: !db.prepare('SELECT id FROM users LIMIT 1').get() }));
@@ -70,10 +72,10 @@ app.post('/api/setup', (req, res) => {
   if (typeof req.body.password !== 'string' || req.body.password.length === 0) fail('Enter a password.');
   const eventName = textValue(req.body.eventName, 'Event name'), eventDate = validDate(req.body.eventDate);
   transaction(db, () => {
-    db.prepare('INSERT INTO users (name,username,password_hash,role) VALUES (?,?,?,?)').run(name, randomBytes(16).toString('hex'), passwordHash(req.body.password), 'admin');
+    db.prepare('INSERT INTO users (name,username,password_hash,role,is_superadmin) VALUES (?,?,?,?,1)').run(name, randomBytes(16).toString('hex'), passwordHash(req.body.password), 'admin');
     db.prepare('UPDATE events SET name=?,date=? WHERE id=1').run(eventName, eventDate);
   });
-  const user = db.prepare('SELECT id,name,role FROM users WHERE name=? COLLATE NOCASE').get(name);
+  const user = db.prepare('SELECT id,name,role,is_superadmin FROM users WHERE name=? COLLATE NOCASE').get(name);
   login(req, res, user); res.status(201).json({ user });
 });
 const attempts = new Map();
@@ -87,11 +89,12 @@ app.post('/api/login', (req, res) => {
     const item = current?.until > Date.now() ? current : { count: 0, until: Date.now() + 15*60*1000 };
     item.count++; attempts.set(key, item); fail('Incorrect name or password.', 401);
   }
-  attempts.delete(key); login(req, res, user); res.json({ user: { id: user.id, name: user.name, role: user.role } });
+  attempts.delete(key); login(req, res, user); res.json({ user: { id: user.id, name: user.name, role: user.role, is_superadmin: user.is_superadmin } });
 });
 app.use('/api', (req,res,next) => { if (!req.user) return res.status(401).json({ error: 'Please sign in to continue.' }); next(); });
 const admin = (req,res,next) => { if (req.user.role !== 'admin') return res.status(403).json({ error: 'Administrator access is required.' }); next(); };
 registerDepartmentRoutes(app,{db,admin,fail,audit,broadcast});
+registerUserManagementRoutes(app,{db,fail,textValue,passwordHash,audit,broadcast,closeUserSessions,login});
 app.post('/api/logout', (req,res) => {
   db.prepare('DELETE FROM sessions WHERE user_id=?').run(req.user.id);
   for (const [client] of clients) { if (client.userId === req.user.id) { client.end(); clients.delete(client); } }
@@ -178,13 +181,17 @@ app.delete('/api/demo-employees', admin, (req,res) => {
   transaction(db, () => { const demo = db.prepare("SELECT id FROM employees WHERE employee_id LIKE 'DEMO-%'").all(); for(const e of demo) { audit('EMPLOYEE_DELETED',req.user,employeeById(e.id),'Sample data removed'); db.prepare('DELETE FROM employees WHERE id=?').run(e.id); } });
   broadcast(); res.json({ok:true});
 });
-app.get('/api/users', admin, (req,res) => res.json(db.prepare('SELECT id,name,role FROM users ORDER BY name').all()));
+app.get('/api/users', admin, (req,res) => res.json(db.prepare('SELECT id,name,role,is_superadmin FROM users ORDER BY name').all()));
 app.post('/api/users', admin, (req,res) => {
   const name = textValue(req.body.name,'Name',80);
   if (db.prepare('SELECT id FROM users WHERE name=? COLLATE NOCASE').get(name)) fail('An account with this name already exists. Use a distinct full name.',409);
-  if (!['admin','staff'].includes(req.body.role)) fail('Choose a valid role.');
+  if (req.body.role !== 'admin') fail('New accounts must use the Admin access level.');
   if (typeof req.body.password !== 'string' || req.body.password.length === 0) fail('Enter a password.');
-  db.prepare('INSERT INTO users (name,username,password_hash,role) VALUES (?,?,?,?)').run(name,randomBytes(16).toString('hex'),passwordHash(req.body.password),req.body.role);
+  transaction(db, () => {
+    db.prepare('INSERT INTO users (name,username,password_hash,role) VALUES (?,?,?,?)').run(name,randomBytes(16).toString('hex'),passwordHash(req.body.password),req.body.role);
+    audit('USER_CREATED',req.user,null,`Account created: ${name} (Admin).`);
+  });
+  broadcast();
   res.status(201).json({ok:true});
 });
 app.put('/api/password', (req,res) => {
