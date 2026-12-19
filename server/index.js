@@ -9,6 +9,7 @@ import ExcelJS from 'exceljs';
 import { openDatabase, transaction, databasePath } from './database.js';
 import { deploymentSettings } from './deployment.js';
 import { importLayout, cellText } from './employee-import.js';
+import { registerDepartmentRoutes, normalizeDepartmentName } from './departments.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const deployment = deploymentSettings();
@@ -90,6 +91,7 @@ app.post('/api/login', (req, res) => {
 });
 app.use('/api', (req,res,next) => { if (!req.user) return res.status(401).json({ error: 'Please sign in to continue.' }); next(); });
 const admin = (req,res,next) => { if (req.user.role !== 'admin') return res.status(403).json({ error: 'Administrator access is required.' }); next(); };
+registerDepartmentRoutes(app,{db,admin,fail,audit,broadcast});
 app.post('/api/logout', (req,res) => {
   db.prepare('DELETE FROM sessions WHERE user_id=?').run(req.user.id);
   for (const [client] of clients) { if (client.userId === req.user.id) { client.end(); clients.delete(client); } }
@@ -214,7 +216,7 @@ app.post('/api/import/preview', admin, express.raw({ type:'application/octet-str
       const row = sheet.getRow(i); if (!row.actualCellCount) continue;
       try {
         const full_name = cellText(row.getCell(nameColumn)).trim();
-        const dept = departmentColumn>0?cellText(row.getCell(departmentColumn)).trim().toUpperCase():'';
+        const dept = departmentColumn>0?normalizeDepartmentName(cellText(row.getCell(departmentColumn))):'';
         if (!full_name && !dept) continue;
         if(++employeeRows>10000)fail('Import up to 10,000 employees at a time.');
         const unassigned=['','UNASSIGNED','NOT ASSIGNED','N/A','-'].includes(dept);
